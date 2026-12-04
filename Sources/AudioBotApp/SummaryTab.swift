@@ -2,7 +2,7 @@ import AppKit
 import AudioBotCore
 import SwiftUI
 
-/// The English summary: generate it, see when it's out of date, and copy it.
+/// The summary: generate it, see when it's out of date, and copy it.
 struct SummaryTab: View {
     let app: AppController
     let open: OpenMeeting
@@ -25,7 +25,7 @@ struct SummaryTab: View {
                 summary(file)
             } else {
                 placeholder(icon: "doc.text", title: "No summary yet",
-                            text: "Claude writes it in English from the transcript and your notes: the key points, decisions, action items and open questions.") {
+                            text: "Claude writes it in \(Languages.name(language)) from the transcript and your notes: the key points, decisions, action items and open questions.") {
                     VStack(spacing: 8) {
                         if let failure = app.jobs.failures[open.uid] {
                             Text(failure.message).foregroundStyle(.red).font(.callout).textSelection(.enabled)
@@ -60,7 +60,9 @@ struct SummaryTab: View {
                 }
 
                 HStack(spacing: 10) {
-                    Text("Generated \(file.generatedAt.formatted(date: .abbreviated, time: .shortened))")
+                    // The language only when it isn't the one a new summary would be in.
+                    Text("Generated \(file.generatedAt.formatted(date: .abbreviated, time: .shortened))"
+                         + (file.inputs.languageCode == language ? "" : ", in \(Languages.name(file.inputs.languageCode))"))
                         .foregroundStyle(.secondary)
                     Spacer()
                     if let job = app.jobs.running[open.uid], job.kind == .summarize {
@@ -141,6 +143,9 @@ struct SummaryTab: View {
             }
         }
     }
+
+    /// The language a new summary is written in.
+    private var language: String { app.recorder.settings.summaryLanguageCode }
 
     // MARK: - Actions
 

@@ -45,11 +45,19 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// Where each generated summary is also saved as a Markdown file (with the transcript). Nil:
     /// not saved.
     public var exportFolder: String?
+    /// The languages spoken in your meetings, main one first, as codes ("fr", "en"). Empty: the
+    /// speech service detects them (the default).
+    public var spokenLanguages: [String]
+    /// The language summaries are written in ("fr", "pt-BR"). Nil: English.
+    public var summaryLanguage: String?
 
-    public init(me: Person? = nil, people: [Person] = [], exportFolder: String? = nil) {
+    public init(me: Person? = nil, people: [Person] = [], exportFolder: String? = nil,
+                spokenLanguages: [String] = [], summaryLanguage: String? = nil) {
         self.me = me
         self.people = people
         self.exportFolder = exportFolder
+        self.spokenLanguages = spokenLanguages
+        self.summaryLanguage = summaryLanguage
     }
 
     public init(from decoder: any Decoder) throws {
@@ -57,6 +65,23 @@ public struct AppSettings: Codable, Sendable, Equatable {
         me = try c.decodeIfPresent(Person.self, forKey: .me)
         people = try c.decodeIfPresent([Person].self, forKey: .people) ?? []
         exportFolder = try c.decodeIfPresent(String.self, forKey: .exportFolder)
+        spokenLanguages = try c.decodeIfPresent([String].self, forKey: .spokenLanguages) ?? []
+        summaryLanguage = try c.decodeIfPresent(String.self, forKey: .summaryLanguage)
+    }
+
+    /// The summary language's code: English unless another was picked.
+    public var summaryLanguageCode: String {
+        guard let code = summaryLanguage?.trimmingCharacters(in: .whitespaces), !code.isEmpty else {
+            return Languages.english
+        }
+        return code
+    }
+
+    /// The speech service's settings: the spoken languages as hints, or none so it detects them.
+    public var providerSettings: ProviderSettings {
+        var settings = ProviderSettings()
+        settings.languages = spokenLanguages.isEmpty ? nil : spokenLanguages
+        return settings
     }
 
     /// The export folder as a URL, with `~` expanded.

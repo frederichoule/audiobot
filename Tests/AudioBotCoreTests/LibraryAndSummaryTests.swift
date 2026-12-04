@@ -115,6 +115,30 @@ private let merged = MergedTranscript(provider: "elevenlabs", utterances: [
         #expect(content.summaryChanges(model: "m") == ["The transcript or speaker names changed", "The notes changed"])
     }
 
+    @Test func summaryIsWrittenInTheSettingsLanguageWithoutFlaggingOlderOnes() throws {
+        let folder = try makeMeeting()
+        let english = try MeetingContent.load(folder, settings: AppSettings(me: me))
+        let old = try #require(english.summaryInputs(model: "m"))
+        #expect(old.language == "en")
+
+        var french = try MeetingContent.load(folder, settings: AppSettings(me: me, summaryLanguage: "fr"))
+        #expect(french.summaryLanguage == "fr")
+        #expect(french.summaryInputs(model: "m")?.language == "fr")
+        // A summary made before the language could be picked is English, and stays up to date.
+        var legacy = old
+        legacy.language = nil
+        #expect(legacy.languageCode == "en")
+        french.summary = SummaryFile(generatedAt: Date(), inputs: legacy, summary: summary)
+        #expect(french.summaryChanges(model: "m").isEmpty)
+    }
+
+    @Test func summaryPromptNamesTheLanguage() {
+        // English: word for word the prompt from before the language could be picked.
+        #expect(Summarizer.systemPrompt(language: "en").contains(
+            "both mixed within a sentence. Always write in English. Keep people's names exactly as given."))
+        #expect(Summarizer.systemPrompt(language: "fr-CA").contains("Always write in French (Canada). Keep"))
+    }
+
     private func headings(_ text: String) -> [String] {
         text.split(separator: "\n").map(String.init).filter { $0.hasPrefix("#") }
     }

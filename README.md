@@ -5,7 +5,7 @@
 A Mac menu bar app that records online meetings and turns each one into:
 
 - a **transcript with real speaker names**, and
-- an **English summary**: key points, decisions, action items with owners, open questions,
+- a **summary**, in English or the language you pick: key points, decisions, action items with owners, open questions,
 
 then exports it as one Markdown file. It is built for meetings held in a browser (Google Meet, Teams, Zoom) or in Gather, in French and English, often mixed within a sentence.
 
@@ -26,11 +26,11 @@ open build/AudioBot.app
 
 ## First run
 
-1. **Settings…** (⌘, from the menu bar icon):
-   - **You:** your name as it appears in meeting invites, and the nicknames people use for you. Your microphone is always you, and your name is never given to anyone else. It defaults to the Mac account's full name.
-   - **People:** the people you meet, with their nicknames ("Jo" for Jonathan). Listing them in a meeting is then quick, and the nicknames help name speakers.
-   - **API keys:** saved in the Keychain.
-   - **Export folder:** where exported meetings go (also asked the first time you export).
+1. **Settings…** (⌘, from the menu bar icon), in four tabs:
+   - **People:** first you: your name as it appears in meeting invites, and the nicknames people use for you. Your microphone is always you, and your name is never given to anyone else. It defaults to the Mac account's full name. Then the people you meet, in a table you edit in place: name, nicknames ("Jo" for Jonathan), and how many meetings list them and when the last one was. Listing them in a meeting is then quick, and the nicknames help name speakers. Anyone you list in a meeting is added here.
+   - **Languages:** the languages spoken in your meetings, for the transcription: detected by default, or a main language and others (French, then English and Spanish). And the language summaries are written in: English by default. A new language applies to the next summaries; **Regenerate** rewrites one already written. The headings in exported files stay in English.
+   - **Export:** the folder where exported meetings go (also asked the first time you export).
+   - **API Keys:** saved in the Keychain.
 2. **Permissions:** the first recording asks for **Microphone** and **Screen & System Audio Recording**. After granting screen recording, quit and reopen the app.
 3. **Can't see the icon?** On a MacBook with a notch, macOS hides menu bar icons that don't fit, and a new app's icon goes first. Hold ⌘ and drag other icons out to make room.
 
@@ -51,7 +51,7 @@ AudioBot lives in the menu bar. While its window is open, it also shows in the D
 
 - **Meeting:** title, people, notes, date and length.
 - **Transcription:** **Transcribe** sends the audio to ElevenLabs, then a few screenshots and the transcript to Claude to name the speakers. Then the transcript by block: click a block to hear it; click a name to fix who said it, for **the whole voice** or **only this block**. **Name the Speakers Again** asks Claude again with the meeting's people; your own choices stay, as facts.
-- **Summary:** **Generate Summary**, always in English. A banner says when it's out of date, and why. **Copy as Markdown**, and **Use It** for the suggested title.
+- **Summary:** **Generate Summary**, in the language picked in Settings (English by default). A banner says when it's out of date, and why. **Copy as Markdown**, and **Use It** for the suggested title.
 - **Play bar** under the tabs: play, back 10 s, position, speed.
 
 **Export** (toolbar) saves the meeting as one Markdown file in the export folder. It then shows **Exported** (click to show the file in Finder), or **Update Export** once the title, people, notes, names or summary changed. Exporting never replaces a file you edited without asking. If another tool picks the files up from the export folder, the meeting still counts as exported.
@@ -63,7 +63,7 @@ AudioBot lives in the menu bar. While its window is open, it also shows in the D
 3. **Merge:** both tracks are interleaved. Mic lines that only echo the meeting audio are dropped.
 4. **Screenshots:** Claude reads about 6 screenshots per voice to spot who has the speaking indicator. The screenshots not used are then deleted.
 5. **Names:** Claude names each voice from the whole transcript (who answers to a name, who says goodbye when), the participant list, the screenshot votes and your corrections. The answer is checked in code: your name is never given to a remote voice, and a name goes to one voice unless two voices are the same person.
-6. **Summary:** Claude writes the English summary from the named transcript, the title, the people and your notes.
+6. **Summary:** Claude writes the summary, in the language picked in Settings, from the named transcript, the title, the people and your notes.
 
 Every step is saved in the meeting's folder and skipped when it's already done, so a failed run can be started again without paying twice.
 
@@ -150,6 +150,8 @@ pbpaste | $cli keys set elevenlabs
 $cli keys status
 $cli settings me "Your Name" --alias Nickname
 $cli settings person "Jonathan Pelletier" --alias Jo --alias Joe
+$cli settings languages fr,en               # spoken in your meetings, main one first; auto: detect (the default)
+$cli settings summary-language fr           # summaries in French; en (the default), fr-CA, ...
 $cli settings                               # show
 ```
 
@@ -165,12 +167,12 @@ $cli record --title "weekly sync" --participants "Jo, Alexandre Ouellet"   # nam
 # skipped (--force redoes them); unused screenshots are deleted afterwards (--keep-frames keeps them).
 $cli process <folder> --show 40
 
-$cli summarize <folder>             # the English summary, and the Markdown file if an export folder is set
+$cli summarize <folder>             # the summary, and the Markdown file if an export folder is set; --language fr for once
 $cli export <folder> --to ~/Notes   # export (again) as Markdown
 $cli prune-frames <folder>          # delete unused screenshots of a meeting processed before
 
 # One step at a time:
-$cli transcribe <folder>            # both tracks in parallel; --languages fr,en for hints
+$cli transcribe <folder>            # both tracks in parallel; the settings' languages, or --languages fr,en|auto
 $cli merge <folder>                 # "Me" plus Speaker A, B, ...
 $cli name-speakers <folder>         # screenshot votes
 $cli resolve-speakers <folder>      # final names, from the whole transcript and every hint
@@ -195,6 +197,7 @@ scripts/make-icon.sh        # after changing Assets/AppIcon.svg: renders Assets/
 - **Checking the app without clicking** (test-only launch arguments):
   - `open build/AudioBot.app --args --record-for 10` records for 10 seconds at launch, then stops.
   - `--show-meetings <folder name> [--tab meeting|transcript|summary]` opens the window on a meeting.
+  - `--show-settings [people|languages|export|keys]` opens Settings on that tab.
   - `--capturable-window` lets `screencapture -l <window id>` capture the window.
 - **Logs:** `/usr/bin/log show --last 5m --predicate 'subsystem == "com.audiobot.app"'` (it also says where macOS put the menu bar icon).
 - **End-to-end test without a real meeting:** `scripts/synthetic-meeting/run.sh <dir>` builds a fake 53-second bilingual stand-up with known speakers: Marc (a French voice) and Julie (an English voice) on the meeting track, "Me" on the mic track, and one Meet-style screenshot per second with a ring on whoever talks. Run `transcribe` and `name-speakers` on `<dir>/meeting`; the expected result is A → Marc Lavoie and B → Julie Chen. A full run costs a few cents.

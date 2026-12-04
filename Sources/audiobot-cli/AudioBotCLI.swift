@@ -143,7 +143,7 @@ struct Transcribe: AsyncParsableCommand {
     @Option(help: "Which track: mic, sys or both.")
     var track = "both"
 
-    @Option(help: "Language hints, main language first, e.g. fr,en. Default: auto-detect (ElevenLabs); fr,en (Gladia).")
+    @Option(help: "Language hints, main language first, e.g. fr,en, or auto. Default: the settings' languages, else auto-detect (ElevenLabs) or fr,en (Gladia).")
     var languages: String?
 
     @Option(help: "AssemblyAI speech_models value(s), comma-separated. Default: AssemblyAI's own default.")
@@ -162,8 +162,10 @@ struct Transcribe: AsyncParsableCommand {
         case "sys": [.sys]
         default: [.mic, .sys]
         }
-        var settings = ProviderSettings()
-        settings.languages = languages.map { $0.split(separator: ",").map(String.init) }
+        var settings = AppSettings.load().providerSettings
+        if let languages {
+            settings.languages = languages == "auto" ? nil : languages.split(separator: ",").map(String.init)
+        }
         settings.assemblyAIModels = assemblyaiModel?.split(separator: ",").map(String.init)
         settings.elevenLabsModel = elevenlabsModel
         settings.inferSpeakerNames = !noInferNames
@@ -512,7 +514,7 @@ struct SettingsCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "settings",
         abstract: "Show or change settings shared with the app.",
-        subcommands: [Show.self, Me.self, PersonCommand.self, Forget.self],
+        subcommands: [Show.self, Me.self, PersonCommand.self, Forget.self, SpokenLanguages.self, SummaryLanguage.self],
         defaultSubcommand: Show.self)
 
     struct Show: AsyncParsableCommand {
@@ -574,6 +576,52 @@ struct SettingsCommand: AsyncParsableCommand {
             try settings.save()
             print("Removed \(name).")
         }
+    }
+
+    struct SpokenLanguages: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "languages",
+            abstract: "Set the languages spoken in your meetings, for the transcription.")
+
+        @Argument(help: "Codes, main language first, e.g. fr,en. Or auto: the speech service detects them.")
+        var languages: String
+
+        mutating func run() async throws {
+            let codes = languages == "auto" ? [] : languages.split(separator: ",").map {
+                $0.trimmingCharacters(in: .whitespaces).lowercased()
+            }
+            try checkLanguages(codes, known: Languages.spoken)
+            var settings = AppSettings.load()
+            settings.spokenLanguages = codes
+            try settings.save()
+            print(codes.isEmpty ? "Saved: detect the language" : "Saved: " + codes.map(Languages.name).joined(separator: ", "))
+        }
+    }
+
+    struct SummaryLanguage: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "summary-language",
+            abstract: "Set the language summaries are written in.")
+
+        @Argument(help: "A code, e.g. en (the default), fr, fr-CA.")
+        var language: String
+
+        mutating func run() async throws {
+            try checkLanguages([language], known: Languages.written)
+            var settings = AppSettings.load()
+            settings.summaryLanguage = language == Languages.english ? nil : language
+            try settings.save()
+            print("Saved: summaries in \(Languages.name(language))")
+        }
+    }
+}
+
+/// Fails with the known codes when one isn't among them.
+func checkLanguages(_ codes: [String], known: [String]) throws {
+    let unknown = codes.filter { !known.contains($0) }
+    guard unknown.isEmpty else {
+        let list = Languages.byName(known).map { "\($0) (\(Languages.name($0)))" }.joined(separator: ", ")
+        throw ValidationError("Unknown language: \(unknown.joined(separator: ", ")). Use one of: \(list)")
     }
 }
 
@@ -650,7 +698,7 @@ func exportDirectory(_ option: String?, settings: AppSettings) -> URL? {
 
 struct Summarize: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "Write the English summary of transcribed meetings (summary.json), and their Markdown file.")
+        abstract: "Write the summary of transcribed meetings (summary.json), and their Markdown file.")
 
     @Argument(help: "Meeting folders, already transcribed (`process`).")
     var folders: [String]
@@ -661,18 +709,26 @@ struct Summarize: AsyncParsableCommand {
     @Option(help: "Claude model.")
     var model = AnthropicClient.defaultModel
 
+    @Option(help: "Write in this language this time, e.g. fr. Default: the settings' summary language (English unless set).")
+    var language: String?
+
     @Flag(help: "Summarize again even when the saved summary is up to date.")
     var force = false
 
     mutating func run() async throws {
-        let settings = AppSettings.load()
+        var settings = AppSettings.load()
+        if let language {
+            try checkLanguages([language], known: Languages.written)
+            settings.summaryLanguage = language
+        }
         let summarizer = Summarizer(client: AnthropicClient(apiKey: try Secrets.require(.anthropic), model: model))
         let directory = exportDirectory(to, settings: settings)
         for path in folders {
             let folder = MeetingFolder(url: URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true))
             print("\n== \(folder.id)")
             let content = try MeetingContent.load(folder, settings: settings)
-            if !force, content.summary != nil, content.summaryChanges(model: model).isEmpty {
+            if !force, let saved = content.summary, content.summaryChanges(model: model).isEmpty,
+               saved.inputs.languageCode == content.summaryLanguage {
                 print("  summary is up to date (--force to redo it)")
                 continue
             }

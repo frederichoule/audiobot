@@ -1,6 +1,6 @@
 # AudioBot: notes for working on the code
 
-A Mac menu bar app (and a command-line tool) that records online meetings, transcribes them with real speaker names, and writes an English summary. `README.md` covers what it does and how to use it. `ROADMAP.md` covers what's left. This file covers how the code is laid out, the decisions behind it, and the traps.
+A Mac menu bar app (and a command-line tool) that records online meetings, transcribes them with real speaker names, and writes a summary (English unless another language is picked). `README.md` covers what it does and how to use it. `ROADMAP.md` covers what's left. This file covers how the code is laid out, the decisions behind it, and the traps.
 
 ## This repo is public
 
@@ -12,7 +12,7 @@ A Mac menu bar app (and a command-line tool) that records online meetings, trans
 ## Build, run, test
 
 ```sh
-swift build && swift test                 # 65 tests (swift-testing), no permissions or network needed
+swift build && swift test                 # 70 tests (swift-testing), no permissions or network needed
 scripts/build-cli.sh                      # re-sign the CLI after a build (Keychain prompts otherwise)
 scripts/build-app.sh && open build/AudioBot.app
 scripts/make-icon.sh                      # after changing Assets/AppIcon.svg (needs rsvg-convert)
@@ -26,14 +26,14 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
 | Topic | Decision |
 |---|---|
 | Speech-to-text | **ElevenLabs Scribe v3** (`scribe_v3`) only. AssemblyAI and Gladia stay in the code but are not evaluated |
-| Languages | Auto-detect by default. Hints are optional (`--languages fr,en`): they gave no measurable gain (README findings) |
+| Languages | Auto-detect by default. Hints are optional (Settings → Languages, `spokenLanguages`; `--languages fr,en` for one run): they gave no measurable gain (README findings). Other languages are only offered with a main one (the API answers 500 otherwise) |
 | LLM | Claude `claude-opus-5-5` over raw HTTP (no Swift SDK). `anthropic-version: 2026-10-21`, structured outputs, server-side refusal fallback |
 | Audio capture | Mic and meeting audio on separate tracks: "Me" is always the user. The meeting track is split by voice |
 | Screenshots | Whole screen, at most one every 2 s, and only while the meeting audio has sound (plus 1 s). Claude reads ~6 per voice to spot the speaking indicator; the unused ones are deleted after naming |
 | Echo cancellation | **Off by default**: it turns down the meeting audio by ~8 dB. The merge step drops echoed lines instead |
 | Cloud | Nothing leaves the Mac until the user clicks Transcribe or Generate Summary. Stop only saves |
 | Speaker names | The user's names are facts for the resolver. A name is set for the whole voice or for one block |
-| Summary | Always in English |
+| Summary | English by default; another language can be picked (`summaryLanguage`, recorded in `SummaryInputs.language`). The English prompt is word for word the old one, and a new language doesn't mark summaries out of date: Regenerate rewrites one. Exported headings stay in English |
 | Output | The in-app library (one window), plus one Markdown file per exported meeting, in the folder picked in Settings. Exporting is its own action; generating a summary doesn't export |
 | Exported | `export.json` alone marks a meeting exported: another tool may empty the export folder |
 | Timing | Everything runs after the meeting. No live captions |
@@ -65,13 +65,14 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
     - `AnthropicClient.swift`: set `AUDIOBOT_DEBUG_CLAUDE_DIR` to dump raw answers.
     - `FrameAnalyzer.swift`: one screenshot to the active speaker.
     - `SpeakerResolver.swift`: final names from the whole transcript plus all hints. Validated in code; retried once if an answer is incomplete. The user's voice names come in as `confirmedNames` (facts).
-    - `Summarizer.swift`: the English summary (structured output). Raise `promptVersion` when the prompt changes.
+    - `Summarizer.swift`: the summary (structured output), in the settings' language. Raise `promptVersion` when the prompt changes (in English, the prompt must stay word for word, or every summary goes out of date).
   - **Model/**
     - `MeetingFolder.swift`: the meeting folder and `MeetingMeta` with its stable `uid`; `retitled`, `updateMeta`, `notes.md`, `pruneFrames`, `provider`.
     - `SpeakerEdits.swift`: the user's names (`speaker-edits-<provider>.json`), `SpeakerNaming` (block > voice > resolver > "Speaker A"), `NamedTranscript`, `Hashing`.
     - `Summary.swift`: `MeetingSummary`, `SummaryInputs` (out-of-date reasons; the title doesn't count), `SummaryFile` (`summary.json`).
     - `Transcript.swift`.
-    - `Settings.swift`: `Person`, `AppSettings` (me, people, export folder), `ParticipantList`.
+    - `Settings.swift`: `Person`, `AppSettings` (me, people, export folder, spoken languages, summary language; `providerSettings`), `ParticipantList`.
+    - `Languages.swift`: the language codes offered (`spoken` for the speech service, `written` for summaries) and their English names.
   - **Library/** `MeetingLibrary.swift`: scans the meeting folders into `MeetingRow`s (fills in missing uids). `exported` comes from `export.json`; `exportFile` is the file only while it's still there.
   - **Export/** `MarkdownExporter.swift`: the `.md` file (one fixed shape, documented in the README), `ExportRecord` (`export.json`), `ExportState` (compares a fresh render with the hash saved at export); replaces its own earlier file, leaves one the user edited.
   - **Import/** `AnarlogImport.swift`: stereo Anarlog recordings into two tracks, details through Anarlog's own CLI.
@@ -84,7 +85,7 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
   - `JobCenter.swift`: transcribe / name again / summarize, one per meeting, off the main thread.
   - `PlayerModel.swift`: AVPlayer on a composition of both tracks; the block being heard.
   - `MainWindow.swift`: the window controller (Dock policy, floating while recording, compact/full widths) and the main view, list, recording strip, export button, play bar.
-  - `MeetingTab.swift`, `TranscriptTab.swift`, `SummaryTab.swift`, `Components.swift` (chips, people editor, flow layout, level graph, speaker colors), `SettingsView.swift` (with export folder and API keys).
+  - `MeetingTab.swift`, `TranscriptTab.swift`, `SummaryTab.swift`, `Components.swift` (chips, people editor, flow layout, level graph, speaker colors), `SettingsView.swift` (four tabs: People, with you and the people table; Languages; Export; API Keys).
   - `MenuView.swift`: the menu, and `MenuBarLabel` (the menu bar glyph drawn in code as an 18 pt template; the red dot and clock while recording).
   - `Info.plist`: LSUIElement, usage strings, `CFBundleIconFile`.
 - `Sources/audiobot-cli/AudioBotCLI.swift`, the commands:
@@ -105,7 +106,7 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
 - **Before quitting or rebuilding the app, check that no recording is in progress:** every meeting's `meta.json` has an `endedAt`.
 - **Relaunching the app:** quit it first (`osascript -e 'quit app id "com.audiobot.app"'`, then wait for the process to end). `open` on a running app only brings it forward, and opening while it quits fails with `-600`.
 - **The app's look depends on its SDK stamp.** SwiftPM stamps the binary's SDK version as its deployment target (15.0), and macOS then runs it in the older pre–Liquid Glass look. In that look on macOS 27, the toolbar's detail section starts 2 pt left of the list's divider. `scripts/build-app.sh` re-stamps the binary with `vtool` using the real SDK version. Check with `otool -l build/AudioBot.app/Contents/MacOS/AudioBot | grep -A4 LC_BUILD_VERSION`.
-- **Checking the app visually:** launch it with `--capturable-window` (plus `--show-meetings <folder> --tab …` or `--record-for N`), find the window ID with `CGWindowListCopyWindowInfo` from JXA (`osascript -l JavaScript`), and `screencapture -x -o -l <id>`. Without that flag the window refuses capture while recording (`sharingType = .none`). Browser tools are of no use here. To see the app icon as macOS draws it, render `NSWorkspace.shared.icon(forFile:)` to a PNG.
+- **Checking the app visually:** launch it with `--capturable-window` (plus `--show-meetings <folder> --tab …`, `--show-settings people|languages|export|keys` or `--record-for N`), find the window ID with `CGWindowListCopyWindowInfo` from JXA (`osascript -l JavaScript`), and `screencapture -x -o -l <id>`. Without that flag the window refuses capture while recording (`sharingType = .none`). Browser tools are of no use here. To see the app icon as macOS draws it, render `NSWorkspace.shared.icon(forFile:)` to a PNG.
 - **Logs:** `log` is a zsh builtin; use `/usr/bin/log show --predicate 'subsystem == "com.audiobot.app"'`.
 - **Test recordings:** the `--record-for` checks write real meeting folders. Delete them afterwards.
 - **The menu bar is crowded** on a MacBook with a notch: macOS hides new icons first.

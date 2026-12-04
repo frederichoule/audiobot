@@ -122,7 +122,7 @@ extension MeetingPipeline {
     public static func standard(settings: AppSettings = .load(), provider: String = Pipeline.defaultProvider,
                                 model: String = AnthropicClient.defaultModel,
                                 log: @escaping @Sendable (String) -> Void = { _ in }) throws -> MeetingPipeline {
-        MeetingPipeline(stt: try TranscriptionProviders.make(provider),
+        MeetingPipeline(stt: try TranscriptionProviders.make(provider, settings: settings.providerSettings),
                         claude: AnthropicClient(apiKey: try Secrets.require(.anthropic), model: model),
                         me: settings.resolvedMe, people: settings.people, log: log)
     }

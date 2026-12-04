@@ -1,6 +1,6 @@
 import Foundation
 
-/// A meeting summary, always in English.
+/// A meeting summary, in the language picked in the settings (`SummaryInputs.language`).
 public struct MeetingSummary: Codable, Sendable, Equatable {
     public struct Topic: Codable, Sendable, Equatable {
         public var title: String
@@ -35,20 +35,27 @@ public struct SummaryInputs: Codable, Sendable, Equatable {
     public var participants: [String]
     /// Hash of the notes ("" when there are none).
     public var notes: String
+    /// The language the summary is written in. Nil in summaries made before it could be picked:
+    /// those are in English.
+    public var language: String?
 
     public init(promptVersion: Int, model: String, transcript: String, title: String?, participants: [String],
-                notes: String) {
+                notes: String, language: String? = nil) {
         self.promptVersion = promptVersion
         self.model = model
         self.transcript = transcript
         self.title = title
         self.participants = participants
         self.notes = notes
+        self.language = language
     }
+
+    public var languageCode: String { language ?? Languages.english }
 
     /// Why a summary made from `self` doesn't match `current`, in words for the user. Empty: up to date.
     /// The title doesn't count: renaming a meeting (or using the suggested title) doesn't change
-    /// what was said.
+    /// what was said. Nor does the language: picking another one applies to the next summaries,
+    /// without flagging every meeting already summarized.
     public func changes(to current: SummaryInputs) -> [String] {
         var reasons: [String] = []
         if transcript != current.transcript { reasons.append("The transcript or speaker names changed") }

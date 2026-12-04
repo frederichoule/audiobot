@@ -28,7 +28,7 @@ struct AudioBotApp: App {
         .menuBarExtraStyle(.menu)
 
         Settings {
-            SettingsView(model: app.recorder)
+            SettingsView(recorder: app.recorder, library: app.library)
         }
     }
 }

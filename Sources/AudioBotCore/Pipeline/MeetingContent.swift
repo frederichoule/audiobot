@@ -15,6 +15,8 @@ public struct MeetingContent: Sendable {
     public var export: ExportRecord?
     public var me: Person?
     public var people: [Person]
+    /// The language a summary made now is written in.
+    public var summaryLanguage = Languages.english
 
     public static func load(_ folder: MeetingFolder, settings: AppSettings = .load()) throws -> MeetingContent {
         let meta = try JSONFiles.read(MeetingMeta.self, from: folder.meta)
@@ -27,7 +29,7 @@ public struct MeetingContent: Sendable {
             notes: folder.readNotes(),
             summary: SummaryFile.load(folder),
             export: ExportRecord.load(folder),
-            me: settings.resolvedMe, people: settings.people)
+            me: settings.resolvedMe, people: settings.people, summaryLanguage: settings.summaryLanguageCode)
     }
 
     public var naming: SpeakerNaming {
@@ -58,7 +60,8 @@ public struct MeetingContent: Sendable {
         return SummaryInputs(promptVersion: Summarizer.promptVersion, model: model,
                              transcript: Hashing.sha256(transcript.render()), title: meta.title,
                              participants: participants,
-                             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : Hashing.sha256(notes))
+                             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : Hashing.sha256(notes),
+                             language: summaryLanguage)
     }
 
     /// Why the saved summary is out of date (empty when it isn't, or when there is none).

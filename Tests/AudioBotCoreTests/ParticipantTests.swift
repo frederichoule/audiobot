@@ -16,6 +16,29 @@ import Testing
         #expect(decoded.people.isEmpty)
     }
 
+    @Test func languagesDefaultToDetectingAndEnglish() throws {
+        let old = #"{"me":{"name":"Frederic Gagnon","aliases":["Fred"]}}"#
+        let decoded = try JSONFiles.decoder().decode(AppSettings.self, from: Data(old.utf8))
+        #expect(decoded.spokenLanguages.isEmpty)
+        #expect(decoded.providerSettings.languages == nil)
+        #expect(decoded.summaryLanguageCode == "en")
+        #expect(AppSettings(summaryLanguage: " ").summaryLanguageCode == "en")
+    }
+
+    @Test func spokenLanguagesAreTheTranscriptionHints() throws {
+        let s = AppSettings(spokenLanguages: ["fr", "en"], summaryLanguage: "fr-CA")
+        #expect(s.providerSettings.languages == ["fr", "en"])
+        let saved = try JSONFiles.decoder().decode(AppSettings.self, from: JSONFiles.encoder().encode(s))
+        #expect(saved.spokenLanguages == ["fr", "en"])
+        #expect(saved.summaryLanguageCode == "fr-CA")
+    }
+
+    @Test func everyOfferedLanguageHasAName() {
+        for code in Languages.written { #expect(Languages.name(code) != code, "no name for \(code)") }
+        #expect(Languages.name("fr") == "French")
+        #expect(Languages.byName(["fr", "de", "en"]) == ["en", "fr", "de"])
+    }
+
     @Test func meFallsBackToTheMacAccountName() {
         #expect(AppSettings().resolvedMe?.name == NSFullUserName())
         #expect(AppSettings(me: Person(name: "  ")).resolvedMe?.name == NSFullUserName())

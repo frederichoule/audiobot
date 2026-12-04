@@ -1,6 +1,7 @@
 import Foundation
 
-/// Writes the English summary of a meeting from its named transcript and the recorder's notes.
+/// Writes the summary of a meeting from its named transcript and the recorder's notes, in the
+/// language picked in the settings (English unless another was picked).
 public struct Summarizer: Sendable {
     /// Raise when the prompt or schema changes, so saved summaries show as out of date.
     public static let promptVersion = 1
@@ -18,7 +19,8 @@ public struct Summarizer: Sendable {
         }
         let prompt = Self.prompt(content, transcript: transcript)
         let (summary, _) = try await client.structured(
-            MeetingSummary.self, system: Self.systemPrompt, content: [AnthropicClient.textBlock(prompt)],
+            MeetingSummary.self, system: Self.systemPrompt(language: content.summaryLanguage),
+            content: [AnthropicClient.textBlock(prompt)],
             schema: Self.schema, effort: effort, maxTokens: 16_000)
         return SummaryFile(generatedAt: Date(), inputs: inputs, summary: summary)
     }
@@ -49,11 +51,15 @@ public struct Summarizer: Sendable {
         return lines.joined(separator: "\n")
     }
 
-    static let systemPrompt = """
+    /// The instructions, for summaries written in `language` (a code: "en", "fr-CA"). In English
+    /// they are word for word what they were before the language could be picked, so summaries made
+    /// then aren't out of date.
+    static func systemPrompt(language: String) -> String {
+        """
     You summarize a meeting for the person who recorded it, from the transcript and their notes.
 
-    The meeting may be in French, English, or both mixed within a sentence. Always write in English. \
-    Keep people's names exactly as given.
+    The meeting may be in French, English, or both mixed within a sentence. Always write in \
+    \(Languages.name(language)). Keep people's names exactly as given.
 
     Sources:
     - The transcript. Names come from automatic speaker identification and are usually right; \
@@ -75,6 +81,7 @@ public struct Summarizer: Sendable {
 
     Use only what was said or written in the notes. Don't invent owners, dates or decisions.
     """
+    }
 
     static var schema: [String: Any] {
         let strings: [String: Any] = ["type": "array", "items": ["type": "string"]]

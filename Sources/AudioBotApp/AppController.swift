@@ -37,9 +37,14 @@ final class AppController {
 
     /// Test-only launch arguments, to check the app without clicking (see README):
     /// `--show-meetings <folder name>` opens the window with the list on that meeting, and
-    /// `--tab meeting|transcript|summary` picks the tab. `--record-for` is handled by the recorder.
+    /// `--tab meeting|transcript|summary` picks the tab. `--show-settings people|languages|export|keys` opens
+    /// Settings. `--record-for` is handled by the recorder.
     func handleLaunchArguments() {
         let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--show-settings") {
+            let tab = i + 1 < args.count ? SettingsTab(rawValue: args[i + 1]) : nil
+            (tab ?? .people).show()
+        }
         guard let i = args.firstIndex(of: "--show-meetings") else { return }
         Task {
             await library.reload()
