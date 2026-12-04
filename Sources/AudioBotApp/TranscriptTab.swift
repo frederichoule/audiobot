@@ -48,8 +48,6 @@ struct TranscriptTab: View {
                 newName = ""
             }
             Button("Cancel", role: .cancel) { newName = "" }
-        } message: { _ in
-            Text("The name as people write it, e.g. in the meeting invite.")
         }
     }
 
@@ -60,15 +58,9 @@ struct TranscriptTab: View {
             if let job = app.jobs.running[open.uid] {
                 ProgressView()
                 Text(job.step).foregroundStyle(.secondary)
-                Text("This takes a minute or two. You can keep working; the list shows when it's done.")
-                    .font(.caption).foregroundStyle(.tertiary)
             } else {
                 Image(systemName: "text.bubble").font(.largeTitle).foregroundStyle(.secondary)
                 Text("Not transcribed yet").font(.title3)
-                Text("Transcribing sends both sides of the call to ElevenLabs, then a few screenshots and the transcript to Claude to name the speakers.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: 380)
                 if meetingAudioIsSilent {
                     Label("The meeting audio is silent: only your side will be transcribed.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)

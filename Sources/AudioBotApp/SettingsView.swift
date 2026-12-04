@@ -88,10 +88,6 @@ private struct PeoplePane: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-                Text("They're suggested when you list who is in a meeting. Nicknames, separated by commas, help name speakers: \"Jo\" for Jonathan.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(20)
@@ -147,7 +143,7 @@ private struct PeoplePane: View {
         .onDeleteCommand { remove(selection) }
         .overlay {
             if visibleRows.isEmpty {
-                Text(rows.isEmpty ? "No one yet. People you list in a meeting are added here." : "No one matches.")
+                Text(rows.isEmpty ? "No one yet" : "No one matches")
                     .foregroundStyle(.secondary)
             }
         }
@@ -309,8 +305,8 @@ private struct YouCard: View {
     @State private var nicknames = ""
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Monogram(name: recorder.me?.name ?? "", label: SpeakerLabel.me, size: 52)
+        HStack(spacing: 14) {
+            Monogram(name: recorder.me?.name ?? "", label: SpeakerLabel.me, size: 48)
             VStack(alignment: .leading, spacing: 3) {
                 TextField("Your name", text: name, prompt: Text(NSFullUserName().isEmpty ? "Your name" : NSFullUserName()))
                     .font(.title2.weight(.semibold))
@@ -318,10 +314,6 @@ private struct YouCard: View {
                     Text("Also called").foregroundStyle(.secondary)
                     TextField("Also called", text: $nicknames, prompt: Text("Nicknames, separated by commas"))
                 }
-                Text("Your microphone is always you, and your name is never given to anyone else.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 4)
             }
             .textFieldStyle(.plain)
         }
@@ -463,8 +455,6 @@ private struct LanguagesPane: View {
                 }
             } header: {
                 Text("Transcription")
-            } footer: {
-                footnote("Detection handles most meetings, mixed ones too. Name the languages if one is often misheard. Applies to meetings transcribed from now on.")
             }
 
             Section {
@@ -477,13 +467,11 @@ private struct LanguagesPane: View {
                 }
             } header: {
                 Text("Summary")
-            } footer: {
-                footnote("Applies to summaries written from now on. To change one already written, open it and click Regenerate. The headings in exported files stay in English.")
             }
         }
         .formStyle(.grouped)
         .scrollDisabled(true)
-        .frame(width: paneWidth, height: 330)
+        .frame(width: paneWidth, height: spoken.isEmpty ? 195 : 235)
     }
 
     private var spoken: [String] { recorder.settings.spokenLanguages }
@@ -512,13 +500,6 @@ private struct LanguagesPane: View {
         let saved = recorder.settings.summaryLanguageCode
         let codes = Languages.written.contains(saved) ? Languages.written : Languages.written + [saved]
         return Languages.byName(codes.filter { $0 != Languages.english })
-    }
-
-    private func footnote(_ text: String) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -556,16 +537,11 @@ private struct ExportPane: View {
                         Button("Choose…") { _ = LibraryModel.chooseExportFolder() }
                     }
                 }
-            } footer: {
-                Text("Each exported meeting is saved here as one Markdown file: title, date, people, summary, notes, and the transcript with names. Export with the Export button, or by right-clicking a meeting. An Obsidian vault works well.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)
         .scrollDisabled(true)
-        .frame(width: paneWidth, height: 150)
+        .frame(width: paneWidth, height: 96)
     }
 }
 
@@ -575,18 +551,13 @@ private struct KeysPane: View {
     var body: some View {
         Form {
             Section {
-                KeyRow(name: .elevenlabs, label: "ElevenLabs", purpose: "Transcribes the audio")
-                KeyRow(name: .anthropic, label: "Anthropic", purpose: "Names the speakers and writes the summary")
-            } footer: {
-                Text("Saved in your Keychain, shared with the command-line tool. The first time AudioBot uses a key saved by the command-line tool, macOS asks for access: choose Always Allow.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                KeyRow(name: .elevenlabs, label: "ElevenLabs")
+                KeyRow(name: .anthropic, label: "Anthropic")
             }
         }
         .formStyle(.grouped)
         .scrollDisabled(true)
-        .frame(width: paneWidth, height: 185)
+        .frame(width: paneWidth, height: 120)
     }
 }
 
@@ -595,7 +566,6 @@ private struct KeysPane: View {
 private struct KeyRow: View {
     let name: SecretName
     let label: String
-    let purpose: String
     @State private var isSet: Bool?
     @State private var replacing = false
     @State private var value = ""
@@ -644,7 +614,6 @@ private struct KeyRow: View {
             }
         } label: {
             Text(label)
-            Text(purpose)
         }
         .task { await refresh() }
     }

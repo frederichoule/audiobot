@@ -12,8 +12,7 @@ struct SummaryTab: View {
             if open.content == nil {
                 ProgressView()
             } else if open.transcript == nil {
-                placeholder(icon: "text.bubble", title: "Transcribe the meeting first",
-                            text: "The summary is written from the transcript.") {
+                placeholder(icon: "text.bubble", title: "Transcribe the meeting first") {
                     Button("Go to Transcription") { app.library.tab = .transcript }
                 }
             } else if let job = app.jobs.running[open.uid], job.kind == .summarize, open.content?.summary == nil {
@@ -24,8 +23,7 @@ struct SummaryTab: View {
             } else if let file = open.content?.summary {
                 summary(file)
             } else {
-                placeholder(icon: "doc.text", title: "No summary yet",
-                            text: "Claude writes it in \(Languages.name(language)) from the transcript and your notes: the key points, decisions, action items and open questions.") {
+                placeholder(icon: "doc.text", title: "No summary yet") {
                     VStack(spacing: 8) {
                         if let failure = app.jobs.failures[open.uid] {
                             Text(failure.message).foregroundStyle(.red).font(.callout).textSelection(.enabled)
@@ -164,12 +162,11 @@ struct SummaryTab: View {
         NSPasteboard.general.setString(MarkdownExporter.render(content), forType: .string)
     }
 
-    private func placeholder<Actions: View>(icon: String, title: String, text: String,
+    private func placeholder<Actions: View>(icon: String, title: String,
                                             @ViewBuilder actions: () -> Actions) -> some View {
         VStack(spacing: 12) {
             Image(systemName: icon).font(.largeTitle).foregroundStyle(.secondary)
             Text(title).font(.title3)
-            Text(text).multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 400)
             actions()
         }
         .padding(24)
