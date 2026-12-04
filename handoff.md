@@ -29,7 +29,7 @@ The meetings run in a browser (Google Meet, Teams web, Zoom web) and sometimes i
 
 ## Done on 2026-12-03 (afternoon): one window for recording and meetings
 
-Built and checked; README "Menu bar app" describes it for the user.
+Built and checked; README "Using the app" describes it for the user.
 
 - **Decided with the user:**
   - Stop saves; nothing goes to the cloud until **Transcribe** is clicked.
