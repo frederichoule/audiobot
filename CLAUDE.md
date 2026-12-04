@@ -85,7 +85,7 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
   - `JobCenter.swift`: transcribe / name again / summarize, one per meeting, off the main thread.
   - `PlayerModel.swift`: AVPlayer on a composition of both tracks; the block being heard.
   - `MainWindow.swift`: the window controller (Dock policy, floating while recording, compact/full widths) and the main view, list, recording strip, export button, play bar.
-  - `MeetingTab.swift`, `TranscriptTab.swift`, `SummaryTab.swift`, `Components.swift` (chips, people editor, flow layout, level graph, speaker colors), `SettingsView.swift` (four tabs: People, with you and the people table; Languages; Export; API Keys).
+  - `MeetingTab.swift`, `TranscriptTab.swift`, `SummaryTab.swift`, `Components.swift` (chips, people editor, flow layout, level graph, speaker colors), `SettingsView.swift` (four tabs: General, with open at login (`SMAppService.mainApp`) and the export folder; People, with you and the people table; Languages; API Keys).
   - `MenuView.swift`: the menu, and `MenuBarLabel` (the menu bar glyph drawn in code as an 18 pt template; the red dot and clock while recording).
   - `Info.plist`: LSUIElement, usage strings, `CFBundleIconFile`.
 - `Sources/audiobot-cli/AudioBotCLI.swift`, the commands:
@@ -106,7 +106,7 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
 - **Before quitting or rebuilding the app, check that no recording is in progress:** every meeting's `meta.json` has an `endedAt`.
 - **Relaunching the app:** quit it first (`osascript -e 'quit app id "com.audiobot.app"'`, then wait for the process to end). `open` on a running app only brings it forward, and opening while it quits fails with `-600`.
 - **The app's look depends on its SDK stamp.** SwiftPM stamps the binary's SDK version as its deployment target (15.0), and macOS then runs it in the older pre–Liquid Glass look. In that look on macOS 27, the toolbar's detail section starts 2 pt left of the list's divider. `scripts/build-app.sh` re-stamps the binary with `vtool` using the real SDK version. Check with `otool -l build/AudioBot.app/Contents/MacOS/AudioBot | grep -A4 LC_BUILD_VERSION`.
-- **Checking the app visually:** launch it with `--capturable-window` (plus `--show-meetings <folder> --tab …`, `--show-settings people|languages|export|keys` or `--record-for N`), find the window ID with `CGWindowListCopyWindowInfo` from JXA (`osascript -l JavaScript`), and `screencapture -x -o -l <id>`. Without that flag the window refuses capture while recording (`sharingType = .none`). Browser tools are of no use here. To see the app icon as macOS draws it, render `NSWorkspace.shared.icon(forFile:)` to a PNG.
+- **Checking the app visually:** launch it with `--capturable-window` (plus `--show-meetings <folder> --tab …`, `--show-settings general|people|languages|keys` or `--record-for N`), find the window ID with `CGWindowListCopyWindowInfo` from JXA (`osascript -l JavaScript`), and `screencapture -x -o -l <id>`. Without that flag the window refuses capture while recording (`sharingType = .none`). Browser tools are of no use here. To see the app icon as macOS draws it, render `NSWorkspace.shared.icon(forFile:)` to a PNG.
 - **Logs:** `log` is a zsh builtin; use `/usr/bin/log show --predicate 'subsystem == "com.audiobot.app"'`.
 - **Test recordings:** the `--record-for` checks write real meeting folders. Delete them afterwards.
 - **The menu bar is crowded** on a MacBook with a notch: macOS hides new icons first.
@@ -122,4 +122,5 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
 - **Permissions:**
   - The app (`com.audiobot.app`) has its own Microphone and Screen & System Audio Recording permissions, separate from the terminal's.
   - After the user grants Screen Recording, macOS quits and reopens the app. A recording in progress is lost: no end time, no `.m4a`, no frames.
+- **Open at login** (`SMAppService.mainApp`) registers the app bundle that is running, normally `build/AudioBot.app`. It needs a bundle: the bare `.build` executable can't register. macOS may ask the user to approve it in System Settings → Login Items (`.requiresApproval`).
 - **The export folder can be emptied by another tool** (the user's notes system ingests the files). Don't tie anything but "Show in Finder" to the file still being there.

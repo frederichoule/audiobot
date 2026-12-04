@@ -1,10 +1,12 @@
 import AppKit
 import AudioBotCore
+import ServiceManagement
 import SwiftUI
 
-/// Settings in four tabs: the people (you, and the people you meet), the languages, the export
-/// folder, the API keys. Saved to ~/Library/Application Support/AudioBot/settings.json and the Keychain, shared with
-/// the command-line tool.
+/// Settings in four tabs: general (open at login, the export folder), the people (you, and the
+/// people you meet), the languages, the API keys. Saved to
+/// ~/Library/Application Support/AudioBot/settings.json and the Keychain, shared with the
+/// command-line tool; opening at login is macOS's own login item.
 struct SettingsView: View {
     let recorder: RecorderModel
     let library: LibraryModel
@@ -12,15 +14,15 @@ struct SettingsView: View {
 
     var body: some View {
         TabView(selection: $tab) {
+            GeneralPane(recorder: recorder)
+                .tabItem { Label("General", systemImage: "gearshape") }
+                .tag(SettingsTab.general)
             PeoplePane(recorder: recorder, library: library)
                 .tabItem { Label("People", systemImage: "person.2") }
                 .tag(SettingsTab.people)
             LanguagesPane(recorder: recorder)
                 .tabItem { Label("Languages", systemImage: "globe") }
                 .tag(SettingsTab.languages)
-            ExportPane(recorder: recorder)
-                .tabItem { Label("Export", systemImage: "square.and.arrow.up") }
-                .tag(SettingsTab.export)
             KeysPane()
                 .tabItem { Label("API Keys", systemImage: "key") }
                 .tag(SettingsTab.keys)
@@ -29,7 +31,7 @@ struct SettingsView: View {
 }
 
 enum SettingsTab: String {
-    case people, languages, export, keys
+    case general, people, languages, keys
 
     static let defaultsKey = "settingsTab"
 
@@ -503,45 +505,88 @@ private struct LanguagesPane: View {
     }
 }
 
-// MARK: - Export
+// MARK: - General
 
-private struct ExportPane: View {
+/// Opening at login, and the export folder.
+private struct GeneralPane: View {
     @Bindable var recorder: RecorderModel
+    @State private var loginItem = SMAppService.mainApp.status
+    @State private var loginError: String?
 
     var body: some View {
         Form {
             Section {
-                HStack(spacing: 12) {
-                    if let folder = recorder.settings.exportFolderURL {
-                        Image(nsImage: NSWorkspace.shared.icon(forFile: folder.path))
-                            .resizable()
-                            .frame(width: 36, height: 36)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(folder.lastPathComponent)
-                            Text((folder.path as NSString).abbreviatingWithTildeInPath)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer()
-                        Button("Show in Finder") { NSWorkspace.shared.open(folder) }
-                        Button("Change…") { _ = LibraryModel.chooseExportFolder() }
-                    } else {
-                        Image(systemName: "folder.badge.questionmark")
-                            .font(.title)
-                            .foregroundStyle(.secondary)
-                            .frame(width: 36, height: 36)
-                        Text("No folder chosen").foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Choose…") { _ = LibraryModel.chooseExportFolder() }
+                Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: setOpensAtLogin))
+                if loginItem == .requiresApproval {
+                    LabeledContent("Waiting for your approval in System Settings") {
+                        Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
                     }
+                    .foregroundStyle(.orange)
                 }
+                if let loginError {
+                    Text(loginError).foregroundStyle(.red)
+                }
+            }
+            Section("Export folder") {
+                exportFolder
             }
         }
         .formStyle(.grouped)
         .scrollDisabled(true)
-        .frame(width: paneWidth, height: 96)
+        .frame(width: paneWidth, height: loginItem == .requiresApproval || loginError != nil ? 232 : 188)
+        // It can be changed in System Settings too.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loginItem = SMAppService.mainApp.status
+        }
+    }
+
+    /// On once registered, even while macOS waits for approval.
+    private var opensAtLogin: Bool {
+        loginItem == .enabled || loginItem == .requiresApproval
+    }
+
+    private func setOpensAtLogin(_ on: Bool) {
+        do {
+            if on {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            loginError = nil
+        } catch {
+            loginError = "Could not change it: \(error.localizedDescription)"
+            appLog.error("Login item: \(error.localizedDescription, privacy: .public)")
+        }
+        loginItem = SMAppService.mainApp.status
+    }
+
+    private var exportFolder: some View {
+        HStack(spacing: 12) {
+            if let folder = recorder.settings.exportFolderURL {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: folder.path))
+                    .resizable()
+                    .frame(width: 36, height: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(folder.lastPathComponent)
+                    Text((folder.path as NSString).abbreviatingWithTildeInPath)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer()
+                Button("Show in Finder") { NSWorkspace.shared.open(folder) }
+                Button("Change…") { _ = LibraryModel.chooseExportFolder() }
+            } else {
+                Image(systemName: "folder.badge.questionmark")
+                    .font(.title)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 36, height: 36)
+                Text("No folder chosen").foregroundStyle(.secondary)
+                Spacer()
+                Button("Choose…") { _ = LibraryModel.chooseExportFolder() }
+            }
+        }
     }
 }
 

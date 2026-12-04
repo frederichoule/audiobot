@@ -27,9 +27,9 @@ open build/AudioBot.app
 ## First run
 
 1. **Settings…** (⌘, from the menu bar icon), in four tabs:
+   - **General:** **Open at login**, and the folder where exported meetings go (also asked the first time you export).
    - **People:** first you: your name as it appears in meeting invites, and the nicknames people use for you. Your microphone is always you, and your name is never given to anyone else. It defaults to the Mac account's full name. Then the people you meet, in a table you edit in place: name, nicknames ("Jo" for Jonathan), and how many meetings list them and when the last one was. Listing them in a meeting is then quick, and the nicknames help name speakers. Anyone you list in a meeting is added here.
    - **Languages:** the languages spoken in your meetings, for the transcription: detected by default, or a main language and others (French, then English and Spanish). And the language summaries are written in: English by default. A new language applies to the next summaries; **Regenerate** rewrites one already written. The headings in exported files stay in English.
-   - **Export:** the folder where exported meetings go (also asked the first time you export).
    - **API Keys:** saved in the Keychain.
 2. **Permissions:** the first recording asks for **Microphone** and **Screen & System Audio Recording**. After granting screen recording, quit and reopen the app.
 3. **Can't see the icon?** On a MacBook with a notch, macOS hides menu bar icons that don't fit, and a new app's icon goes first. Hold ⌘ and drag other icons out to make room.
@@ -197,7 +197,7 @@ scripts/make-icon.sh        # after changing Assets/AppIcon.svg: renders Assets/
 - **Checking the app without clicking** (test-only launch arguments):
   - `open build/AudioBot.app --args --record-for 10` records for 10 seconds at launch, then stops.
   - `--show-meetings <folder name> [--tab meeting|transcript|summary]` opens the window on a meeting.
-  - `--show-settings [people|languages|export|keys]` opens Settings on that tab.
+  - `--show-settings [general|people|languages|keys]` opens Settings on that tab.
   - `--capturable-window` lets `screencapture -l <window id>` capture the window.
 - **Logs:** `/usr/bin/log show --last 5m --predicate 'subsystem == "com.audiobot.app"'` (it also says where macOS put the menu bar icon).
 - **End-to-end test without a real meeting:** `scripts/synthetic-meeting/run.sh <dir>` builds a fake 53-second bilingual stand-up with known speakers: Marc (a French voice) and Julie (an English voice) on the meeting track, "Me" on the mic track, and one Meet-style screenshot per second with a ring on whoever talks. Run `transcribe` and `name-speakers` on `<dir>/meeting`; the expected result is A → Marc Lavoie and B → Julie Chen. A full run costs a few cents.
