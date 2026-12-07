@@ -84,7 +84,7 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
   - `LibraryModel.swift`: the list, the selection (by uid), tab and list state, export; `OpenMeeting` (typed fields saved through the session while live, through `updateMeta` after; speaker edits); `FolderWatcher` (FSEvents on the meetings folder only).
   - `JobCenter.swift`: transcribe / name again / summarize, one per meeting, off the main thread.
   - `PlayerModel.swift`: AVPlayer on a composition of both tracks; the block being heard.
-  - `MainWindow.swift`: the window controller (Dock policy, floating while recording, compact/full widths) and the main view, list, recording strip, export button, play bar.
+  - `MainWindow.swift`: the window controller (Dock policy, floating while recording, compact/full widths) and the main view, list, record button (toolbar, icon only so it fits the compact window), recording strip, export button, play bar.
   - `MeetingTab.swift`, `TranscriptTab.swift`, `SummaryTab.swift`, `Components.swift` (chips, people editor, flow layout, level graph, speaker colors), `SettingsView.swift` (four tabs: General, with open at login (`SMAppService.mainApp`) and the export folder; People, with you and the people table; Languages; API Keys).
   - `MenuView.swift`: the menu, and `MenuBarLabel` (the menu bar glyph drawn in code as an 18 pt template; the red dot and clock while recording).
   - `Info.plist`: LSUIElement, usage strings, `CFBundleIconFile`.

@@ -43,7 +43,7 @@ AudioBot lives in the menu bar. While its window is open, it also shows in the D
 
 **One window, two modes.**
 
-- **While recording:** Record opens it compact, in the top-right corner the first time. It shows the status (red dot, timer, the live audio level, **Stop**), the title, the people and your notes, all saved as you type. The pin keeps it above other windows (on by default). It is kept out of screen sharing and out of AudioBot's own screenshots.
+- **While recording:** Record, in the menu or as the red button in the window's toolbar (⌘R while the window is in front), opens it compact, in the top-right corner the first time. It shows the status (red dot, timer, the live audio level, **Stop**), the title, the people and your notes, all saved as you type. The pin keeps it above other windows (on by default). It is kept out of screen sharing and out of AudioBot's own screenshots.
 - **After Stop:** the same window stays on the meeting. It stops floating, the folder is renamed after the title, and the **Transcription** and **Summary** tabs unlock.
 - **The list:** the toolbar's sidebar button shows the meetings, grouped by day, with their status (Recording, Not transcribed, Transcribed, Summary). A green dot marks the exported ones. Right-click: Export (or Export Again), Show Export in Finder, Show in Finder, Move to Trash. While recording, browsing another meeting keeps a red "Recording · Stop" strip at the top.
 

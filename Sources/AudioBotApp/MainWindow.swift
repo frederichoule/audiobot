@@ -139,6 +139,11 @@ struct MainView: View {
             DetailView(app: app)
         }
         .toolbar {
+            if app.recorder.state == .idle {
+                ToolbarItem(placement: .navigation) {
+                    RecordButton(recorder: app.recorder)
+                }
+            }
             if let open = library.open, !open.isLive {
                 ToolbarItem(placement: .principal) {
                     Picker("View", selection: $library.tab) {
@@ -193,7 +198,7 @@ struct MeetingList: View {
         .overlay {
             if library.displayRows.isEmpty {
                 ContentUnavailableView("No meetings yet", systemImage: "waveform",
-                                       description: Text("Press Record in the menu bar to record one."))
+                                       description: Text("Press Record to record one."))
             }
         }
     }
@@ -266,6 +271,22 @@ struct MeetingRowView: View {
         } else {
             Text("Not transcribed")
         }
+    }
+}
+
+/// Starts a new meeting, like Record in the menu. Shown only while nothing is being recorded: the
+/// recording's own bar has Stop. Icon only: with its title, it fell into the toolbar's overflow menu in
+/// the compact window.
+struct RecordButton: View {
+    let recorder: RecorderModel
+
+    var body: some View {
+        Button { recorder.start() } label: {
+            Label { Text("Record") } icon: { Image(systemName: "record.circle").foregroundStyle(.red) }
+        }
+        .labelStyle(.iconOnly)
+        .keyboardShortcut("r")
+        .help("Record a new meeting (⌘R)")
     }
 }
 
