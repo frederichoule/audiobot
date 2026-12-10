@@ -50,7 +50,7 @@ struct Record: AsyncParsableCommand {
     @Option(help: "Only record audio from apps whose bundle ID starts with this (e.g. com.google.Chrome). Default: all system audio.")
     var app: String?
 
-    @Option(help: "Display ID to capture (see `windows`). Default: the display with the app's window, else the main display.")
+    @Option(help: "Only capture this display ID (see `windows`). Default: every display.")
     var display: UInt32?
 
     @Option(help: "A title for the folder name.")
@@ -109,7 +109,9 @@ struct Record: AsyncParsableCommand {
                          track.name, track.file, track.durationSeconds, track.peak, track.paddedSeconds,
                          track.firstBufferOffset ?? -1))
         }
-        print("  screenshots: \(meta.frameCount)\(meta.display.map { " (\($0.frameWidth)x\($0.frameHeight), display \($0.displayID))" } ?? "")")
+        let screens = (meta.displays ?? meta.display.map { [$0] } ?? [])
+            .map { "\($0.frameWidth)x\($0.frameHeight), display \($0.displayID)" }
+        print("  screenshots: \(meta.frameCount)\(screens.isEmpty ? "" : " (\(screens.joined(separator: "; ")))")")
         print("  audio source: \(meta.audioSource)\(meta.tappedProcesses.isEmpty ? "" : " → " + meta.tappedProcesses.joined(separator: ", "))")
     }
 

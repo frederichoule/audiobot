@@ -58,16 +58,16 @@ AudioBot lives in the menu bar. While its window is open, it also shows in the D
 
 ## How it works
 
-1. **Recording:** three captures on one clock: your microphone, what the meeting app plays (a Core Audio process tap), and screenshots. Screenshots are taken at most every 2 s, only while the others talk and the screen changed. Your voice and theirs stay on separate tracks, so "Me" is always you.
+1. **Recording:** three captures on one clock: your microphone, what the meeting app plays (a Core Audio process tap), and screenshots. Screenshots of every screen are taken at most every 2 s per screen, only while the others talk and the screen changed. Your voice and theirs stay on separate tracks, so "Me" is always you.
 2. **Transcription:** ElevenLabs Scribe v3 transcribes both tracks, and splits the meeting track by voice (Speaker A, B, …).
 3. **Merge:** both tracks are interleaved. Mic lines that only echo the meeting audio are dropped.
-4. **Screenshots:** Claude reads about 6 screenshots per voice to spot who has the speaking indicator. The screenshots not used are then deleted.
+4. **Screenshots:** Claude reads about 6 screenshots per voice to spot who has the speaking indicator. With several screens, it reads the screen with the most screenshots first, and another screen's only where it sees no meeting. The screenshots not used are then deleted.
 5. **Names:** Claude names each voice from the whole transcript (who answers to a name, who says goodbye when), the participant list, the screenshot votes and your corrections. The answer is checked in code: your name is never given to a remote voice, and a name goes to one voice unless two voices are the same person.
 6. **Summary:** Claude writes the summary, in the language picked in Settings, from the named transcript, the title, the people and your notes.
 
 Every step is saved in the meeting's folder and skipped when it's already done, so a failed run can be started again without paying twice.
 
-**What leaves the Mac, and when:** only after you click **Transcribe** or **Generate Summary**. The audio goes to ElevenLabs; the transcript and a few screenshots go to Anthropic. Screenshots are of the whole screen, so they can include other windows.
+**What leaves the Mac, and when:** only after you click **Transcribe** or **Generate Summary**. The audio goes to ElevenLabs; the transcript and a few screenshots go to Anthropic. Screenshots are of whole screens, so they can include other windows, and with several screens, one without the meeting can be sent too.
 
 ## The exported Markdown file
 
@@ -117,8 +117,8 @@ A part with nothing in it yet says so in italics: `_No summary._`, `_No notes._`
 |---|---|
 | `mic.caf` / `mic.m4a` | your microphone (16 kHz mono). The `.caf` is the crash-safe original; the `.m4a` is what gets uploaded |
 | `sys.caf` / `sys.m4a` | what the meeting app played (the other participants) |
-| `frames/000123456.jpg` | screenshot at 123.456 s. After the speakers are named, only the ones used are kept |
-| `meta.json` | title, start and end times, audio source, display, track levels, and who was in the meeting |
+| `frames/000123456.jpg` | screenshot of the main screen at 123.456 s (`000123456-2.jpg`: screen 2). After the speakers are named, only the ones used are kept |
+| `meta.json` | title, start and end times, audio source, screens, track levels, and who was in the meeting |
 | `notes.md` | the notes typed in the meeting window |
 | `speaker-edits-<provider>.json` | speaker names you chose, for a whole voice or one block. The pipeline never writes it, so naming again keeps them |
 | `summary.json` | the summary, and what it was made from (to tell when it's out of date) |

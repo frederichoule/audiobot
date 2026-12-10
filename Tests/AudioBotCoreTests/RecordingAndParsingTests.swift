@@ -93,6 +93,20 @@ private func hostTime(atSeconds s: Double) -> UInt64 {
         }
         #expect(try a.frameIndex().map(\.offset) == [1.25, 12.5, 300])
     }
+
+    @Test func indexesFramesOfEveryScreen() throws {
+        let folder = try MeetingFolder.create(root: try tempDir(), startedAt: Date(timeIntervalSince1970: 1_800_000_000),
+                                              title: nil)
+        #expect(FrameRef.fileName(offset: 1.25) == "000001250.jpg")
+        #expect(FrameRef.fileName(offset: 1.25, screen: 2) == "000001250-2.jpg")
+        for name in ["000001250.jpg", "000001250-2.jpg", "000000500-3.jpg", "cover.jpg", "000001250-x.jpg", "000001250-0.jpg"] {
+            try Data().write(to: folder.frames.appendingPathComponent(name))
+        }
+        let frames = try folder.frameIndex()
+        #expect(frames.map(\.url.lastPathComponent) == ["000000500-3.jpg", "000001250.jpg", "000001250-2.jpg"])
+        #expect(frames.map(\.screen) == [3, 1, 2])
+        #expect(frames.map(\.offset) == [0.5, 1.25, 1.25])
+    }
 }
 
 @Suite struct ProviderParsingTests {

@@ -12,6 +12,14 @@ public struct FramePick: Codable, Sendable, Equatable {
     public var frameFile: String
 }
 
+/// A moment where one meeting voice talks alone, to be seen on a screenshot.
+public struct Moment: Sendable, Equatable {
+    public var speaker: String
+    public var utterance: Utterance
+    /// The moment we want to see: the middle of the utterance, plus the indicator lag.
+    public var target: Double
+}
+
 /// For each meeting speaker label, picks a few moments where that person talks alone, spread over
 /// the meeting, and the screenshot that best shows each moment.
 public struct FramePicker: Sendable {
@@ -27,10 +35,30 @@ public struct FramePicker: Sendable {
 
     public init() {}
 
+    /// The moments and their screenshot, with the frames of one screen. A screenshot is used once per
+    /// speaker: a moment whose screenshot is already used for the same speaker is left out.
     public func pick(utterances: [Utterance], frames: [FrameRef]) -> [FramePick] {
         guard !frames.isEmpty else { return [] }
+        var used = Set<String>()
+        return moments(utterances: utterances).compactMap { m in
+            guard let pick = pick(m, frames: frames),
+                  used.insert(pick.speaker + "/" + pick.frameFile).inserted else { return nil }
+            return pick
+        }
+    }
+
+    /// The moment with the screenshot that best shows it among `frames` (one screen's), if any.
+    public func pick(_ m: Moment, frames: [FrameRef]) -> FramePick? {
+        guard let frame = Self.frame(for: m.utterance, target: m.target, lag: indicatorLag, in: frames) else { return nil }
+        return FramePick(speaker: m.speaker, utteranceStart: m.utterance.start, utteranceEnd: m.utterance.end,
+                         text: m.utterance.text, target: m.target, frameOffset: frame.offset,
+                         frameFile: frame.url.lastPathComponent)
+    }
+
+    /// Up to `maxPerSpeaker` moments for each speaker label other than "Me", by label then time.
+    public func moments(utterances: [Utterance]) -> [Moment] {
         let labels = Array(Set(utterances.map(\.speaker))).filter { $0 != SpeakerLabel.me }.sorted()
-        var picks: [FramePick] = []
+        var moments: [Moment] = []
         for label in labels {
             let own = utterances.filter { $0.speaker == label }
             let others = utterances.filter { $0.speaker != label }
@@ -48,16 +76,11 @@ public struct FramePicker: Sendable {
                 candidates = Array(own.sorted { $0.duration > $1.duration }.prefix(maxPerSpeaker))
                 candidates.sort { $0.start < $1.start }
             }
-            var usedFrames = Set<String>()
             for u in Self.spread(candidates, count: maxPerSpeaker) {
-                let target = min(u.start + u.duration / 2 + indicatorLag, u.end)
-                guard let frame = Self.frame(for: u, target: target, lag: indicatorLag, in: frames),
-                      usedFrames.insert(frame.url.lastPathComponent).inserted else { continue }
-                picks.append(FramePick(speaker: label, utteranceStart: u.start, utteranceEnd: u.end, text: u.text,
-                                       target: target, frameOffset: frame.offset, frameFile: frame.url.lastPathComponent))
+                moments.append(Moment(speaker: label, utterance: u, target: min(u.start + u.duration / 2 + indicatorLag, u.end)))
             }
         }
-        return picks
+        return moments
     }
 
     /// `count` items spread evenly across `items` (all of them if there are fewer).

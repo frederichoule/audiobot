@@ -30,6 +30,7 @@ public struct MeetingMeta: Codable, Sendable {
     public var tappedProcesses: [String]
     public var voiceProcessing: Bool
     public var tracks: [TrackInfo]
+    /// The one screen captured by recordings made before every screen was.
     public var display: DisplayInfo?
     public var frameCount: Int
     /// People expected in the meeting (calendar invite, or the app it was imported from). May be
@@ -40,6 +41,8 @@ public struct MeetingMeta: Codable, Sendable {
     /// Stays the same when the folder is renamed (`id` is the folder name). Older folders get one
     /// the first time the library reads them.
     public var uid: String?
+    /// The screens captured, screen 1 first (see `FrameRef.screen`).
+    public var displays: [DisplayInfo]?
 
     /// Length of the recording: the longest track, else start to end.
     public var duration: Double? {
@@ -52,15 +55,30 @@ public struct MeetingMeta: Codable, Sendable {
 public struct FrameRef: Sendable, Equatable {
     public var offset: Double
     public var url: URL
+    /// Which screen it shows: 1 is the main screen (and the only one in older recordings).
+    public var screen: Int
 
-    public init(offset: Double, url: URL) {
+    public init(offset: Double, url: URL, screen: Int = 1) {
         self.offset = offset
         self.url = url
+        self.screen = screen
     }
 
-    /// Frames are named by their offset in milliseconds: 000123456.jpg = 123.456 s.
-    public static func fileName(offset: Double) -> String {
-        String(format: "%09d.jpg", Int((max(0, offset) * 1000).rounded()))
+    /// Frames are named by their offset in milliseconds, plus the screen after a dash for screens
+    /// other than the main one: 000123456.jpg = 123.456 s on screen 1, 000123456-2.jpg on screen 2.
+    public static func fileName(offset: Double, screen: Int = 1) -> String {
+        let ms = String(format: "%09d", Int((max(0, offset) * 1000).rounded()))
+        return screen == 1 ? "\(ms).jpg" : "\(ms)-\(screen).jpg"
+    }
+
+    /// Reads a name made by `fileName`.
+    public static func parse(_ url: URL) -> FrameRef? {
+        guard url.pathExtension == "jpg" else { return nil }
+        let parts = url.deletingPathExtension().lastPathComponent.split(separator: "-", omittingEmptySubsequences: false)
+        guard (1...2).contains(parts.count), let ms = Int(parts[0]) else { return nil }
+        let screen = parts.count == 2 ? Int(parts[1]) : 1
+        guard let screen, screen >= 1 else { return nil }
+        return FrameRef(offset: Double(ms) / 1000, url: url, screen: screen)
     }
 }
 
@@ -237,16 +255,12 @@ public struct MeetingFolder: Sendable {
         return (count, bytes)
     }
 
-    /// All screenshots, oldest first.
+    /// All screenshots of every screen, oldest first.
     public func frameIndex() throws -> [FrameRef] {
         let fm = FileManager.default
         guard fm.fileExists(atPath: frames.path) else { return [] }
         return try fm.contentsOfDirectory(at: frames, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "jpg" }
-            .compactMap { url -> FrameRef? in
-                guard let ms = Int(url.deletingPathExtension().lastPathComponent) else { return nil }
-                return FrameRef(offset: Double(ms) / 1000, url: url)
-            }
-            .sorted { $0.offset < $1.offset }
+            .compactMap(FrameRef.parse)
+            .sorted { ($0.offset, $0.screen) < ($1.offset, $1.screen) }
     }
 }

@@ -3,26 +3,32 @@ import CoreMedia
 import Foundation
 import ScreenCaptureKit
 
-/// Saves a JPEG of one display about once per second, named by its offset from the session start.
+/// Saves JPEGs of every screen, named by their offset from the session start and the screen's number.
 ///
-/// Saves a screenshot at most every `interval` seconds, and only when `shouldSave` agrees (the
-/// recording asks for screenshots only while others in the meeting talk: they are only used to see
-/// who is speaking). ScreenCaptureKit only delivers a frame when the screen changed, so while
-/// screenshots are being taken, the newest one at or before a moment is what the screen showed.
+/// Saves a screenshot of each screen at most every `interval` seconds, and only when `shouldSave`
+/// agrees (the recording asks for screenshots only while others in the meeting talk: they are only
+/// used to see who is speaking). ScreenCaptureKit only delivers a frame when the screen changed, so
+/// while screenshots are being taken, a screen's newest one at or before a moment is what it showed.
 public final class ScreenSampler: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     public let framesDir: URL
     public let maxLongEdge: Int
-    /// The least time between two saved screenshots, in seconds.
+    /// The least time between two saved screenshots of one screen, in seconds.
     public let interval: Double
+
+    /// One screen being captured.
+    private struct Capture {
+        let screen: Int
+        var lastSaved = -Double.infinity
+    }
 
     private let sessionStart: Double
     private let queue = DispatchQueue(label: "audiobot.screen", qos: .utility)
     private let ciContext = CIContext()
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
-    private var stream: SCStream?
+    private var streams: [SCStream] = []
     private let lock = NSLock()
+    private var captures: [ObjectIdentifier: Capture] = [:]
     private var _frameCount = 0
-    private var lastSaved: Double = -.infinity
     private let shouldSave: (@Sendable (_ shownAt: Double) -> Bool)?
 
     /// `shouldSave` gets the host time (seconds) a frame was shown; nil saves every frame.
@@ -35,23 +41,41 @@ public final class ScreenSampler: NSObject, SCStreamOutput, SCStreamDelegate, @u
         self.shouldSave = shouldSave
     }
 
+    /// Screenshots saved so far, all screens together.
     public var frameCount: Int {
         lock.lock()
         defer { lock.unlock() }
         return _frameCount
     }
 
-    /// Starts capturing. Display choice: `displayID` if given, else the display showing the biggest
-    /// window of an app matching `preferBundlePrefix`, else the main display.
-    public func start(displayID: CGDirectDisplayID?, preferBundlePrefix: String?) async throws -> DisplayInfo {
+    /// Starts capturing every screen, or only `displayID` if given. Returns the screens captured, in
+    /// the order of their number (`FrameRef.screen`): the main screen first. Throws only when no
+    /// screen could be captured.
+    public func start(displayID: CGDirectDisplayID?) async throws -> [DisplayInfo] {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let display = Self.chooseDisplay(content: content, displayID: displayID, preferBundlePrefix: preferBundlePrefix) else {
-            throw AudioBotError("No display available to capture")
-        }
+        let displays = Self.screens(content: content, displayID: displayID)
+        guard !displays.isEmpty else { throw AudioBotError("No display available to capture") }
         // AudioBot's own windows (the meeting window) stay out of the screenshots. What they cover
         // is still captured.
+        let own = await Self.ownApplication(in: content)
+        var captured: [DisplayInfo] = []
+        var lastError: (any Error)?
+        for display in displays {
+            let screen = captured.count + 1
+            do {
+                captured.append(try await start(display: display, screen: screen, excluding: own))
+            } catch {
+                Log.warn("Could not capture display \(display.displayID): \(error.localizedDescription)")
+                lastError = error
+            }
+        }
+        if captured.isEmpty { throw lastError ?? AudioBotError("No display available to capture") }
+        return captured
+    }
+
+    private func start(display: SCDisplay, screen: Int, excluding own: SCRunningApplication?) async throws -> DisplayInfo {
         let filter: SCContentFilter
-        if let own = await Self.ownApplication(in: content) {
+        if let own {
             filter = SCContentFilter(display: display, excludingApplications: [own], exceptingWindows: [])
         } else {
             filter = SCContentFilter(display: display, excludingWindows: [])
@@ -73,16 +97,30 @@ public final class ScreenSampler: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        try await stream.startCapture()
-        self.stream = stream
+        setCapture(Capture(screen: screen), for: stream)
+        do {
+            try await stream.startCapture()
+        } catch {
+            setCapture(nil, for: stream)
+            throw error
+        }
+        streams.append(stream)
         return DisplayInfo(displayID: display.displayID, widthPoints: display.width, heightPoints: display.height,
                            frameWidth: config.width, frameHeight: config.height)
     }
 
+    private func setCapture(_ capture: Capture?, for stream: SCStream) {
+        lock.lock()
+        captures[ObjectIdentifier(stream)] = capture
+        lock.unlock()
+    }
+
     public func stop() async {
-        guard let stream else { return }
-        try? await stream.stopCapture()
-        self.stream = nil
+        let streams = self.streams
+        self.streams = []
+        for stream in streams {
+            try? await stream.stopCapture()
+        }
     }
 
     /// This process as ScreenCaptureKit lists it, if it has any window (the command-line tool has none).
@@ -94,25 +132,17 @@ public final class ScreenSampler: NSObject, SCStreamOutput, SCStreamDelegate, @u
         return all?.applications.first(where: { $0.processID == pid })
     }
 
-    static func chooseDisplay(content: SCShareableContent, displayID: CGDirectDisplayID?,
-                              preferBundlePrefix: String?) -> SCDisplay? {
+    /// The screens to capture, in the order of their number: `displayID` alone if it is connected,
+    /// else every screen, the main one first, then from left to right.
+    static func screens(content: SCShareableContent, displayID: CGDirectDisplayID?) -> [SCDisplay] {
         if let displayID, let match = content.displays.first(where: { $0.displayID == displayID }) {
-            return match
-        }
-        if let prefix = preferBundlePrefix {
-            let windows = content.windows.filter { w in
-                guard let id = w.owningApplication?.bundleIdentifier, w.isOnScreen else { return false }
-                return id == prefix || id.hasPrefix(prefix + ".")
-            }
-            if let biggest = windows.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) {
-                let center = CGPoint(x: biggest.frame.midX, y: biggest.frame.midY)
-                if let display = content.displays.first(where: { $0.frame.contains(center) }) {
-                    return display
-                }
-            }
+            return [match]
         }
         let main = CGMainDisplayID()
-        return content.displays.first(where: { $0.displayID == main }) ?? content.displays.first
+        return content.displays.sorted { a, b in
+            if (a.displayID == main) != (b.displayID == main) { return a.displayID == main }
+            return (a.frame.minX, a.frame.minY) < (b.frame.minX, b.frame.minY)
+        }
     }
 
     // MARK: - SCStreamOutput
@@ -136,13 +166,21 @@ public final class ScreenSampler: NSObject, SCStreamOutput, SCStreamDelegate, @u
         guard offset >= 0 else { return }
         if let shouldSave, !shouldSave(captured) { return }
 
+        let id = ObjectIdentifier(stream)
         lock.lock()
-        let tooSoon = offset - lastSaved < interval - 0.1
-        if !tooSoon { lastSaved = offset }
+        guard var capture = captures[id] else {
+            lock.unlock()
+            return
+        }
+        let tooSoon = offset - capture.lastSaved < interval - 0.1
+        if !tooSoon {
+            capture.lastSaved = offset
+            captures[id] = capture
+        }
         lock.unlock()
         guard !tooSoon else { return }
 
-        let url = framesDir.appendingPathComponent(FrameRef.fileName(offset: offset))
+        let url = framesDir.appendingPathComponent(FrameRef.fileName(offset: offset, screen: capture.screen))
         let image = CIImage(cvPixelBuffer: pixelBuffer)
         do {
             try ciContext.writeJPEGRepresentation(
@@ -159,7 +197,10 @@ public final class ScreenSampler: NSObject, SCStreamOutput, SCStreamDelegate, @u
     // MARK: - SCStreamDelegate
 
     public func stream(_ stream: SCStream, didStopWithError error: any Error) {
-        Log.warn("Screen capture stopped: \(error.localizedDescription)")
+        lock.lock()
+        let screen = captures[ObjectIdentifier(stream)]?.screen
+        lock.unlock()
+        Log.warn("Screen capture stopped\(screen.map { " (screen \($0))" } ?? ""): \(error.localizedDescription)")
     }
 }
 

@@ -97,6 +97,63 @@ private func frames(every step: Double, until end: Double) -> [FrameRef] {
     }
 }
 
+@Suite struct SpeakerNamerTests {
+    final class Lines: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [String] = []
+        func add(_ line: String) { lock.lock(); all.append(line); lock.unlock() }
+        var lines: [String] { lock.lock(); defer { lock.unlock() }; return all }
+    }
+
+    /// Two screens with cached answers, so Claude is never called: screen 1 has a screenshot every
+    /// 2 s, screen 2 every second. Only `meetingOn` shows the meeting, with Alice Martin speaking.
+    private func folder(meetingOn: Int) throws -> MeetingFolder {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("audiobot-tests-\(UUID().uuidString)")
+        let folder = try MeetingFolder.create(root: root, startedAt: Date(timeIntervalSince1970: 1_800_000_000), title: nil)
+        for (screen, step) in [(1, 2.0), (2, 1.0)] {
+            for offset in stride(from: 0.0, through: 40, by: step) {
+                let frame = FrameRef(offset: offset, url: folder.frames.appendingPathComponent(
+                    FrameRef.fileName(offset: offset, screen: screen)), screen: screen)
+                try Data().write(to: frame.url)
+                let analysis = screen == meetingOn
+                    ? FrameAnalysis(platform: "google_meet", layout: "gallery", visibleParticipants: ["Alice Martin", "You"],
+                                    activeSpeaker: "Alice Martin", indicator: "blue ring", confidence: "high")
+                    : FrameAnalysis(platform: "unknown", layout: "no_meeting_visible", visibleParticipants: [],
+                                    activeSpeaker: nil, indicator: "no meeting", confidence: "high")
+                try JSONFiles.write(analysis, to: folder.frameAnalysis(for: frame))
+            }
+        }
+        return folder
+    }
+
+    private func run(_ folder: MeetingFolder, lines: Lines) async throws -> SpeakerReport {
+        let merged = MergedTranscript(provider: "t", utterances: [
+            utt("A", 0, 5, "one"), utt("ME", 6, 8, "me"), utt("A", 10, 15, "two"), utt("A", 20, 25, "three"),
+        ], droppedEchoes: [])
+        let namer = SpeakerNamer(analyzer: FrameAnalyzer(client: AnthropicClient(apiKey: "unused")))
+        return try await namer.run(folder: folder, merged: merged, progress: { lines.add($0) })
+    }
+
+    @Test func readsTheOtherScreenWhenTheFirstShowsNoMeeting() async throws {
+        let lines = Lines()
+        let report = try await run(try folder(meetingOn: 1), lines: lines)
+        #expect(report.names["A"] == "Alice Martin")
+        #expect(report.observations.count == 3)
+        #expect(report.observations.allSatisfy { !$0.pick.frameFile.contains("-") })
+        // The screen with more screenshots is read first.
+        #expect(lines.lines.contains("3 screenshots to read on screen 2"))
+        #expect(lines.lines.contains("3 screenshots to read on screen 1"))
+    }
+
+    @Test func readsOneScreenWhenItShowsTheMeeting() async throws {
+        let lines = Lines()
+        let report = try await run(try folder(meetingOn: 2), lines: lines)
+        #expect(report.names["A"] == "Alice Martin")
+        #expect(report.observations.map(\.pick.frameFile) == ["000003000-2.jpg", "000013000-2.jpg", "000023000-2.jpg"])
+        #expect(!lines.lines.contains { $0.contains("on screen 1") })
+    }
+}
+
 @Suite struct SpeakerVotingTests {
     private func obs(_ label: String, _ speaker: String?, _ confidence: String = "high", at t: Double = 0) -> FrameObservation {
         let pick = FramePick(speaker: label, utteranceStart: t, utteranceEnd: t + 3, text: "", target: t + 1.5,

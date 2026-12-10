@@ -26,21 +26,21 @@ Where AudioBot stands, and what's left. `CLAUDE.md` has the code map and the dec
   - **To decide:**
     - which apps count;
     - whether a detected meeting records only the browser's audio (`--app com.google.Chrome`, not tested yet) rather than everything the Mac plays;
-    - the auto-stop delay, and whether to ask before stopping;
-    - which display to capture when there are several.
+    - the auto-stop delay, and whether to ask before stopping.
 - **Phase 5 (voiceprints): not started.**
   - Options: FluidAudio on the Mac, or ElevenLabs' `use_speaker_library`.
   - `use_speaker_library` can't be combined with `infer_speaker_names` in the same request.
 - **Phase 6 (hardening): not started.**
   - Retention: screenshots are deleted after naming (only the ~18 used stay). The raw `.caf` audio stays (~100 MB for 26 min, both tracks) next to the `.m4a`.
-  - Retries, cost display, several displays.
+  - Retries, cost display.
+  - Screens connected during a recording are not captured: only those there when it starts.
 
 ## Not in the plan yet, but needed
 
 - **Long meetings:** Scribe is one synchronous request (the HTTP timeout is 600 s). 64 minutes took 84 s, so this is fine for now. Use `webhook=true` or chunking if 2-hour meetings fail.
 - **Hybrid meetings:** someone in the room with the user, or speakers without headphones, gets labelled "Me". The mic track may need voice separation.
 - **Recording notice for participants:** some may be in all-party-consent places.
-- **Screenshot privacy:** whole-screen frames catch other windows, and some go to Claude. Consider cropping to the meeting window.
+- **Screenshot privacy:** whole-screen frames catch other windows, and some go to Claude. With several screens, a screen without the meeting goes too when Claude tries it first. Consider cropping to the meeting window.
 
 ## Not checked yet (needs clicks)
 

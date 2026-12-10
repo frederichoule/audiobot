@@ -30,7 +30,9 @@ public struct FrameAnalyzer: Sendable {
     participant the meeting app shows as speaking right now.
 
     The meeting runs in a web browser (Google Meet, Microsoft Teams, Zoom web client) or in Gather. \
-    The meeting may not fill the screen, and other windows may be visible; only the meeting matters.
+    The meeting may not fill the screen, and other windows may be visible; only the meeting matters. \
+    The computer may have several screens and this is one of them: when no meeting is visible on it, \
+    use the layout no_meeting_visible and no active_speaker.
 
     How each app shows who is speaking:
     - Google Meet: a coloured (usually blue) outline or ring around the speaker's tile or avatar, and \

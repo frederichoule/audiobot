@@ -24,6 +24,9 @@ public struct FrameAnalysis: Codable, Sendable, Equatable {
         self.indicator = indicator
         self.confidence = confidence
     }
+
+    /// False when the screenshot shows no meeting: another screen may.
+    public var showsMeeting: Bool { layout != "no_meeting_visible" }
 }
 
 public struct FrameObservation: Codable, Sendable {

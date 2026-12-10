@@ -10,6 +10,7 @@ public struct RecordingOptions: Sendable {
     }
 
     public var audioSource: AudioSource = .global
+    /// Only this screen. Default: every screen.
     public var displayID: CGDirectDisplayID?
     /// Mic echo cancellation. Off by default: it also turns down the meeting audio you hear (about
     /// -8 dB in tests), and the transcript merge drops echoed lines anyway.
@@ -44,7 +45,7 @@ public final class RecordingSession: @unchecked Sendable {
     private var mic: MicRecorder?
     private var tap: SystemAudioTap?
     private var screen: ScreenSampler?
-    private var display: DisplayInfo?
+    private var displays: [DisplayInfo] = []
     private var audioSourceDescription = "global"
     private var tappedProcesses: [String] = []
     private let metaLock = NSLock()
@@ -98,10 +99,8 @@ public final class RecordingSession: @unchecked Sendable {
                 : nil
             let screen = ScreenSampler(framesDir: folder.frames, sessionStartSeconds: sessionStart,
                                        interval: options.screenshotInterval, shouldSave: othersTalking)
-            var prefix: String?
-            if case .app(let p) = options.audioSource { prefix = p }
             do {
-                display = try await screen.start(displayID: options.displayID, preferBundlePrefix: prefix)
+                displays = try await screen.start(displayID: options.displayID)
                 self.screen = screen
             } catch {
                 Log.warn("Screen capture unavailable (\(error.localizedDescription)). Recording audio only.")
@@ -223,9 +222,10 @@ public final class RecordingSession: @unchecked Sendable {
         }
         let meta = MeetingMeta(id: folder.id, title: title, startedAt: startedAt, endedAt: self.endedAt,
                                audioSource: audioSourceDescription, tappedProcesses: tappedProcesses,
-                               voiceProcessing: mic?.voiceProcessingActive ?? false, tracks: tracks, display: display,
+                               voiceProcessing: mic?.voiceProcessingActive ?? false, tracks: tracks, display: nil,
                                frameCount: screen?.frameCount ?? 0,
-                               participants: participants.isEmpty ? nil : participants, uid: uid)
+                               participants: participants.isEmpty ? nil : participants, uid: uid,
+                               displays: displays.isEmpty ? nil : displays)
         try JSONFiles.write(meta, to: folder.meta)
         return meta
     }

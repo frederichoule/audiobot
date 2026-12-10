@@ -12,7 +12,7 @@ A Mac menu bar app (and a command-line tool) that records online meetings, trans
 ## Build, run, test
 
 ```sh
-swift build && swift test                 # 70 tests (swift-testing), no permissions or network needed
+swift build && swift test                 # 73 tests (swift-testing), no permissions or network needed
 scripts/build-cli.sh                      # re-sign the CLI after a build (Keychain prompts otherwise)
 scripts/build-app.sh && open build/AudioBot.app
 scripts/make-icon.sh                      # after changing Assets/AppIcon.svg (needs rsvg-convert)
@@ -29,7 +29,7 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
 | Languages | Auto-detect by default. Hints are optional (Settings → Languages, `spokenLanguages`; `--languages fr,en` for one run): they gave no measurable gain (README findings). Other languages are only offered with a main one (the API answers 500 otherwise) |
 | LLM | Claude `claude-opus-5-5` over raw HTTP (no Swift SDK). `anthropic-version: 2026-10-21`, structured outputs, server-side refusal fallback |
 | Audio capture | Mic and meeting audio on separate tracks: "Me" is always the user. The meeting track is split by voice |
-| Screenshots | Whole screen, at most one every 2 s, and only while the meeting audio has sound (plus 1 s). Claude reads ~6 per voice to spot the speaking indicator; the unused ones are deleted after naming |
+| Screenshots | Every screen, at most one per screen every 2 s, and only while the meeting audio has sound (plus 1 s). Claude reads ~6 moments per voice to spot the speaking indicator: on the screen with the most screenshots first, and on the next only where it sees no meeting. The unused ones are deleted after naming |
 | Echo cancellation | **Off by default**: it turns down the meeting audio by ~8 dB. The merge step drops echoed lines instead |
 | Cloud | Nothing leaves the Mac until the user clicks Transcribe or Generate Summary. Stop only saves |
 | Speaker names | The user's names are facts for the resolver. A name is set for the whole voice or for one block |
@@ -48,7 +48,7 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
     - `RecordingSession.swift`: starts the three captures on one clock; `setParticipants()` and `setTitle()` save to meta.json immediately; `takeLevels()` for the live meter.
     - `MicRecorder.swift`: AVAudioEngine, optional echo cancellation.
     - `SystemAudioTap.swift`: Core Audio process tap, global or per app.
-    - `ScreenSampler.swift`: ScreenCaptureKit JPEGs, at most every `RecordingOptions.screenshotInterval` (2 s), only while `AlignedAudioWriter.hadSound` says the meeting track had sound in the last second; leaves out AudioBot's own windows.
+    - `ScreenSampler.swift`: ScreenCaptureKit JPEGs, one stream per screen (the screens there at the start), at most every `RecordingOptions.screenshotInterval` (2 s) per screen, only while `AlignedAudioWriter.hadSound` says the meeting track had sound in the last second; leaves out AudioBot's own windows. Screen 1 is the main screen (`000123456.jpg`), the others get a suffix (`000123456-2.jpg`).
     - `AlignedAudioWriter.swift`: mono 16 kHz CAF, padded so the file follows the clock.
     - `AudioEncoder.swift`: CAF to m4a.
     - `AudioProcesses.swift`: Core Audio process list (for auto-detect later).
@@ -60,7 +60,7 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
     - `MeetingPipeline.swift`: transcribe, merge, screenshots (then `pruneUnusedFrames`), resolve. Each step is cached on disk and skipped when done. `MeetingPipeline.standard(...)` builds it from the settings and keys (used by the app and the CLI).
     - `MeetingContent.swift`: everything about one meeting read from its folder (meta, transcript, resolver names, the user's edits, notes, summary, export record); the named transcript; the summary's inputs.
     - `TrackMerger.swift`: interleaves "Me" with A/B/…, drops echoes.
-    - `FramePicker.swift`, `SpeakerNamer.swift`, `SpeakerVoting.swift`: screenshot votes.
+    - `FramePicker.swift`, `SpeakerNamer.swift`, `SpeakerVoting.swift`: screenshot votes. The picker picks moments, then each screen's screenshot of them; the namer tries the screens in turn (`FrameAnalysis.showsMeeting`).
   - **Claude/**
     - `AnthropicClient.swift`: set `AUDIOBOT_DEBUG_CLAUDE_DIR` to dump raw answers.
     - `FrameAnalyzer.swift`: one screenshot to the active speaker.
