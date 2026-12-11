@@ -12,7 +12,7 @@ A Mac menu bar app (and a command-line tool) that records online meetings, trans
 ## Build, run, test
 
 ```sh
-swift build && swift test                 # 73 tests (swift-testing), no permissions or network needed
+swift build && swift test                 # 87 tests (swift-testing), no permissions or network needed
 scripts/build-cli.sh                      # re-sign the CLI after a build (Keychain prompts otherwise)
 scripts/build-app.sh && open build/AudioBot.app
 scripts/make-icon.sh                      # after changing Assets/AppIcon.svg (needs rsvg-convert)
@@ -32,6 +32,7 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
 | Screenshots | Every screen, at most one per screen every 2 s, and only while the meeting audio has sound (plus 1 s). Claude reads ~6 moments per voice to spot the speaking indicator: on the screen with the most screenshots first, and on the next only where it sees no meeting. The unused ones are deleted after naming |
 | Echo cancellation | **Off by default**: it turns down the meeting audio by ~8 dB. The merge step drops echoed lines instead |
 | Cloud | Nothing leaves the Mac until the user clicks Transcribe or Generate Summary. Stop only saves |
+| Upload | The mic track is sent without its pauses over 1.5 s (under −40 dBFS; 0.4 s kept on each side, 0.3 s left in their place): 59% less mic audio, 29% less in all. Word times are mapped back (`TimeMap`). The meeting track is sent whole: cut, Scribe garbled names and English terms it got right uncut (README findings) |
 | Speaker names | The user's names are facts for the resolver. A name is set for the whole voice or for one block |
 | Summary | English by default; another language can be picked (`summaryLanguage`, recorded in `SummaryInputs.language`). The English prompt is word for word the old one, and a new language doesn't mark summaries out of date: Regenerate rewrites one. Exported headings stay in English |
 | Output | The in-app library (one window), plus one Markdown file per exported meeting, in the folder picked in Settings. Exporting is its own action; generating a summary doesn't export |
@@ -41,7 +42,7 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
 | Window | One window: compact and floating while recording, the full library after Stop. Hidden from screen sharing only while recording |
 | Distribution | For the user's own use: no App Store, no sandbox |
 
-## Code map (about 7,300 lines, plus 950 of tests)
+## Code map (about 8,500 lines, plus 1,300 of tests)
 
 - `Sources/AudioBotCore/`
   - **Recording/**
@@ -56,6 +57,8 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
     - `ElevenLabsProvider.swift`: the one in use. `formFields()` holds the language-hint rules.
     - AssemblyAI and Gladia providers, kept but unused.
     - `HTTP.swift`: retries and multipart.
+    - `SilenceCut.swift`: finds the long pauses on the mic (`keptRanges`, from 20 ms peaks), writes the shortened m4a (`condense`, from the lossless .caf when there is one), and `TimeMap`, which maps times in the sent file back to the recording. `Transcript.remapped` applies it.
+    - `TrackTranscription.swift`: sends one track, cut or not. The one upload path for the pipeline and the CLI.
   - **Pipeline/**
     - `MeetingPipeline.swift`: transcribe, merge, screenshots (then `pruneUnusedFrames`), resolve. Each step is cached on disk and skipped when done. `MeetingPipeline.standard(...)` builds it from the settings and keys (used by the app and the CLI).
     - `MeetingContent.swift`: everything about one meeting read from its folder (meta, transcript, resolver names, the user's edits, notes, summary, export record); the named transcript; the summary's inputs.
@@ -91,7 +94,7 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
 - `Sources/audiobot-cli/AudioBotCLI.swift`, the commands:
   - Recording and processing: `record`, `process`, `import-anarlog`.
   - Single steps: `transcribe`, `merge`, `name-speakers`, `resolve-speakers`, `participants`.
-  - Debugging: `analyze-frame`, `processes`, `windows`.
+  - Debugging: `analyze-frame`, `processes`, `windows`, `cut-report` (what the silence cut would send; sends nothing).
   - Summary: `summarize`, `export`. Clean-up: `prune-frames`.
   - Setup: `keys`, `settings` (`me`, `person`, `forget`).
 - `Assets/`: `AppIcon.svg` (the source; macOS grid: an 824 plate at 100 from the edges), `AppIcon-16.svg` (the same mark on whole pixels for 16x16), `AppIcon.icns` (rendered by `scripts/make-icon.sh`, copied into the app by `build-app.sh`).
@@ -118,6 +121,8 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
   - The list must repeat the form field once per code. A JSON array in one field is silently ignored.
   - With hints set, the reported language is always the main one.
 - **Scribe's `infer_speaker_names`** only hears the meeting track, so it often pins the user's own name on a remote voice (4 of 8 real meetings). `SpeakerResolver.filterGuesses` drops it.
+- **The mic's raw ElevenLabs answer is in the sent file's time.** `stt-<provider>-mic.cut.json` maps it back; `transcript-*-mic.json` is already in recording time. Nothing reads the raw answers.
+- **AAC at 16 kHz mono tops out at 48 kbps.** 56 kbps and up fail with error 560226676 (`!fmt`).
 - **Claude answers:** the resolver once got an answer covering only one voice. `SpeakerResolver.gaps()` and the retry handle that. Keep `fallbacks: "default"` and the `server-side-fallback-2026-07-01` beta header on Opus 5.5 calls.
 - **Permissions:**
   - The app (`com.audiobot.app`) has its own Microphone and Screen & System Audio Recording permissions, separate from the terminal's.

@@ -180,8 +180,21 @@ public struct MeetingFolder: Sendable {
         return FileManager.default.fileExists(atPath: compressed.path) ? compressed : caf(track)
     }
 
+    /// The audio the silence cut reads: the lossless .caf when there is one, so the shortened file
+    /// is compressed only once (re-encoding the .m4a made Scribe drift into English more often).
+    public func audioForCut(_ track: Track) -> URL {
+        let original = caf(track)
+        return FileManager.default.fileExists(atPath: original.path) ? original : m4a(track)
+    }
+
     public func rawSTT(provider: String, track: Track) -> URL {
         url.appendingPathComponent("stt-\(provider)-\(track.rawValue).raw.json")
+    }
+
+    /// The silence cut's `TimeMap` for an upload: the raw answer's times are in the file that was
+    /// sent, and this maps them back to the recording.
+    public func uploadCut(provider: String, track: Track) -> URL {
+        url.appendingPathComponent("stt-\(provider)-\(track.rawValue).cut.json")
     }
 
     public func transcript(provider: String, track: Track) -> URL {

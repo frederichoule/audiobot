@@ -17,6 +17,9 @@ public struct MeetingPipeline: Sendable {
     public var log: @Sendable (String) -> Void
     /// After the screenshots are read, delete the ones the speaker-naming step didn't use.
     public var pruneFrames = true
+    /// Take the long pauses out of each track before sending it (`SilenceCut`): the service bills
+    /// by the length sent.
+    public var cutSilence = true
 
     public init(stt: any TranscriptionProvider, claude: AnthropicClient, me: Person?, people: [Person] = [],
                 log: @escaping @Sendable (String) -> Void = { _ in }) {
@@ -52,6 +55,7 @@ public struct MeetingPipeline: Sendable {
     public func transcribe(_ folder: MeetingFolder, force: Bool = false) async throws {
         let stt = self.stt
         let log = self.log
+        let cut = self.cutSilence
         try await withThrowingTaskGroup(of: Void.self) { group in
             for track in Track.allCases {
                 let output = folder.transcript(provider: stt.name, track: track)
@@ -60,8 +64,8 @@ public struct MeetingPipeline: Sendable {
                 if !force && FileManager.default.fileExists(atPath: output.path) { continue }
                 group.addTask {
                     let started = Date()
-                    let transcript = try await stt.transcribe(audio: audio, track: track, diarize: track == .sys,
-                                                              rawOutput: folder.rawSTT(provider: stt.name, track: track))
+                    let transcript = try await TrackTranscription.run(stt: stt, folder: folder, track: track,
+                                                                      cut: cut, log: log)
                     try JSONFiles.write(transcript, to: output)
                     log(String(format: "[%@] transcribed in %.0fs: %d lines, speakers %@", track.rawValue,
                                Date().timeIntervalSince(started), transcript.utterances.count,

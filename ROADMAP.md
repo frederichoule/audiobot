@@ -32,7 +32,7 @@ Where AudioBot stands, and what's left. `CLAUDE.md` has the code map and the dec
   - `use_speaker_library` can't be combined with `infer_speaker_names` in the same request.
 - **Phase 6 (hardening): not started.**
   - Retention: screenshots are deleted after naming (only the ~18 used stay). The raw `.caf` audio stays (~100 MB for 26 min, both tracks) next to the `.m4a`.
-  - Retries, cost display.
+  - Retries, cost display. Transcripts record `sentDuration` (what was billed) since the mic silence cut.
   - Screens connected during a recording are not captured: only those there when it starts.
 
 ## Not in the plan yet, but needed

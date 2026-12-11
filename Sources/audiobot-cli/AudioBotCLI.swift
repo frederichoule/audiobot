@@ -9,7 +9,7 @@ struct AudioBotCLI: AsyncParsableCommand {
         abstract: "Record meetings, transcribe them, and name the speakers (Phase 0 tools).",
         subcommands: [
             Record.self, Process_.self, ImportAnarlog.self, Transcribe.self, Merge.self, NameSpeakers.self,
-            ResolveSpeakers.self, Participants.self, AnalyzeFrame.self, Processes.self, Windows.self, Keys.self,
+            ResolveSpeakers.self, Participants.self, AnalyzeFrame.self, Processes.self, Windows.self, CutReport.self, Keys.self,
             SettingsCommand.self, PruneFrames.self, Summarize.self, Export.self,
         ]
     )
@@ -157,6 +157,9 @@ struct Transcribe: AsyncParsableCommand {
     @Flag(help: "ElevenLabs: don't guess speaker names from the conversation.")
     var noInferNames = false
 
+    @Flag(help: "Send the whole mic track, without cutting the long pauses out.")
+    var noCut = false
+
     mutating func run() async throws {
         let folder = try meeting.meeting
         let tracks: [Track] = switch track {
@@ -172,15 +175,17 @@ struct Transcribe: AsyncParsableCommand {
         settings.elevenLabsModel = elevenlabsModel
         settings.inferSpeakerNames = !noInferNames
         let stt = try TranscriptionProviders.make(provider.provider, settings: settings)
+        let cut = !noCut
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             for t in tracks {
                 group.addTask {
                     let started = Date()
-                    let audio = folder.audioForUpload(t)
-                    print("[\(t.rawValue)] uploading \(audio.lastPathComponent) to \(stt.name)…")
-                    let transcript = try await stt.transcribe(audio: audio, track: t, diarize: t == .sys,
-                                                              rawOutput: folder.rawSTT(provider: stt.name, track: t))
+                    let shortened = cut && SilenceCut.forTrack(t) != nil
+                    let audio = shortened ? folder.audioForCut(t) : folder.audioForUpload(t)
+                    print("[\(t.rawValue)] uploading \(audio.lastPathComponent) to \(stt.name)\(shortened ? ", without the long pauses" : "")…")
+                    let transcript = try await TrackTranscription.run(stt: stt, folder: folder, track: t, cut: cut,
+                                                                      log: { print($0) })
                     try JSONFiles.write(transcript, to: folder.transcript(provider: stt.name, track: t))
                     let words = transcript.utterances.reduce(0) { $0 + $1.words.count }
                     let langs = Dictionary(grouping: transcript.utterances.compactMap(\.language), by: { $0 })
@@ -193,6 +198,59 @@ struct Transcribe: AsyncParsableCommand {
             }
             try await group.waitForAll()
         }
+    }
+}
+
+// MARK: - cut-report
+
+struct CutReport: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "cut-report",
+        abstract: "Show how much of the mic track the silence cut would send. Nothing is sent.")
+
+    @Argument(help: "Meeting folders.")
+    var folders: [String]
+
+    @OptionGroup var provider: ProviderOption
+
+    @Option(help: "Save the shortened mic audio in this folder, to listen to.")
+    var keep: String?
+
+    mutating func run() async throws {
+        let keepFolder = keep.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+        if let keepFolder { try FileManager.default.createDirectory(at: keepFolder, withIntermediateDirectories: true) }
+        guard let cut = SilenceCut.forTrack(.mic) else { return }
+        var original = 0.0, sent = 0.0, wholeTracks = 0.0, words = 0, lost = 0
+        for path in folders {
+            let folder = MeetingFolder(url: URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true))
+            let audio = folder.audioForCut(.mic)
+            guard FileManager.default.fileExists(atPath: audio.path) else { continue }
+            let output = keepFolder?.appendingPathComponent("\(folder.id)-mic.m4a")
+            let map = try cut.condense(input: audio, output: output)
+            // Words of the existing transcript that fall entirely inside a cut.
+            var meetingWords = 0, meetingLost = 0
+            if let transcript = try? JSONFiles.read(Transcript.self, from: folder.transcript(provider: provider.provider, track: .mic)) {
+                for word in transcript.utterances.flatMap(\.words) {
+                    meetingWords += 1
+                    if !map.keepsAny(of: word.start..<max(word.end, word.start + 0.001)) { meetingLost += 1 }
+                }
+            }
+            original += map.originalDuration
+            sent += map.sentDuration
+            wholeTracks += 2 * map.originalDuration  // the meeting track is sent whole
+            words += meetingWords
+            lost += meetingLost
+            print(String(format: "%@ mic: %@ -> %@ (%.0f%% cut), %d pieces", folder.id,
+                         TimeFormat.hms(map.originalDuration), TimeFormat.hms(map.sentDuration),
+                         100 * (1 - map.sentDuration / max(map.originalDuration, 1)), map.pieces.count)
+                  + (meetingWords > 0 ? ", words inside a cut: \(meetingLost) of \(meetingWords)" : ""))
+        }
+        guard original > 0 else { return }
+        print("")
+        print(String(format: "mic: %.1f h -> %.1f h (%.0f%% cut), words inside a cut: %d of %d",
+                     original / 3600, sent / 3600, 100 * (1 - sent / original), lost, words))
+        print(String(format: "with the meeting track: %.1f h -> %.1f h sent (%.0f%% less)", wholeTracks / 3600,
+                     (wholeTracks - original + sent) / 3600, 100 * (original - sent) / wholeTracks))
     }
 }
 
@@ -415,9 +473,13 @@ struct Process_: AsyncParsableCommand {
     @Flag(help: "Keep every screenshot (by default the ones the naming step didn't use are deleted).")
     var keepFrames = false
 
+    @Flag(help: "Send the whole mic track, without cutting the long pauses out.")
+    var noCut = false
+
     mutating func run() async throws {
         var pipeline = try makePipeline(provider: provider.provider, model: model)
         pipeline.pruneFrames = !keepFrames
+        pipeline.cutSilence = !noCut
         var failures = 0
         for path in folders {
             let folder = MeetingFolder(url: URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true))

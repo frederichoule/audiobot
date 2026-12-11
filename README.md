@@ -59,7 +59,7 @@ AudioBot lives in the menu bar. While its window is open, it also shows in the D
 ## How it works
 
 1. **Recording:** three captures on one clock: your microphone, what the meeting app plays (a Core Audio process tap), and screenshots. Screenshots of every screen are taken at most every 2 s per screen, only while the others talk and the screen changed. Your voice and theirs stay on separate tracks, so "Me" is always you.
-2. **Transcription:** ElevenLabs Scribe v3 transcribes both tracks, and splits the meeting track by voice (Speaker A, B, …).
+2. **Transcription:** ElevenLabs Scribe v3 transcribes both tracks, and splits the meeting track by voice (Speaker A, B, …). Your mic track is sent without its long pauses (over 1.5 s), which cuts what's billed by about 30%; the word times are moved back to the recording's afterwards.
 3. **Merge:** both tracks are interleaved. Mic lines that only echo the meeting audio are dropped.
 4. **Screenshots:** Claude reads about 6 screenshots per voice to spot who has the speaking indicator. With several screens, it reads the screen with the most screenshots first, and another screen's only where it sees no meeting. The screenshots not used are then deleted.
 5. **Names:** Claude names each voice from the whole transcript (who answers to a name, who says goodbye when), the participant list, the screenshot votes and your corrections. The answer is checked in code: your name is never given to a remote voice, and a name goes to one voice unless two voices are the same person.
@@ -67,7 +67,7 @@ AudioBot lives in the menu bar. While its window is open, it also shows in the D
 
 Every step is saved in the meeting's folder and skipped when it's already done, so a failed run can be started again without paying twice.
 
-**What leaves the Mac, and when:** only after you click **Transcribe** or **Generate Summary**. The audio goes to ElevenLabs; the transcript and a few screenshots go to Anthropic. Screenshots are of whole screens, so they can include other windows, and with several screens, one without the meeting can be sent too.
+**What leaves the Mac, and when:** only after you click **Transcribe** or **Generate Summary**. The audio goes to ElevenLabs (your mic track without its long pauses); the transcript and a few screenshots go to Anthropic. Screenshots are of whole screens, so they can include other windows, and with several screens, one without the meeting can be sent too.
 
 ## The exported Markdown file
 
@@ -123,7 +123,7 @@ A part with nothing in it yet says so in italics: `_No summary._`, `_No notes._`
 | `speaker-edits-<provider>.json` | speaker names you chose, for a whole voice or one block. The pipeline never writes it, so naming again keeps them |
 | `summary.json` | the summary, and what it was made from (to tell when it's out of date) |
 | `export.json` | where the meeting was last exported, and a hash of what was written (to tell when the meeting changed since) |
-| `transcript-<provider>-<track>.json` | normalized transcript (`stt-*.raw.json` is the provider's raw answer) |
+| `transcript-<provider>-<track>.json` | normalized transcript (`stt-*.raw.json` is the provider's raw answer; for the mic, its times are in the shortened file that was sent, and `stt-*-mic.cut.json` maps them back) |
 | `merged-<provider>.json` | both tracks interleaved, with echo lines dropped |
 | `analysis/*.json` | Claude's reading of each screenshot (a cache: reruns don't pay twice) |
 | `speakers-<provider>.json` | screenshot votes for each speaker label |
@@ -172,12 +172,13 @@ $cli export <folder> --to ~/Notes   # export (again) as Markdown
 $cli prune-frames <folder>          # delete unused screenshots of a meeting processed before
 
 # One step at a time:
-$cli transcribe <folder>            # both tracks in parallel; the settings' languages, or --languages fr,en|auto
+$cli transcribe <folder>            # both tracks in parallel; the settings' languages, or --languages fr,en|auto; --no-cut sends the whole mic track
 $cli merge <folder>                 # "Me" plus Speaker A, B, ...
 $cli name-speakers <folder>         # screenshot votes
 $cli resolve-speakers <folder>      # final names, from the whole transcript and every hint
 $cli participants <folder> --add "Jo"   # fix who was there, then run resolve-speakers again
 $cli analyze-frame <folder>/frames/000123456.jpg   # check one screenshot
+$cli cut-report <folder>...         # how much of the mic the silence cut would send (--keep <dir> saves it to listen to); sends nothing
 ```
 
 **Meetings recorded with Anarlog:** Anarlog saves each meeting as stereo, with the mic on the left channel and the meeting audio on the right. `import-anarlog` splits that into AudioBot's two tracks, and keeps Anarlog's participant list as a hint. The meeting details are read through Anarlog's read-only CLI, as its `AGENTS.md` asks.
@@ -216,6 +217,12 @@ scripts/make-icon.sh        # after changing Assets/AppIcon.svg: renders Assets/
   - **With hints, the reported language is always the main one.** It stops being a real detection.
   - **No measurable gain on the synthetic meeting.** Word errors were 11.5–13.5% across auto-detect, `fr`+`en`, `en`+`fr` and the ignored JSON form. Repeating the same request varied by 1 point.
   - **So the default is auto-detect.** `--languages fr,en` sends `language_code=fr` plus `secondary_language_codes=en`, and secondary codes are never sent without a main language.
+- **Silence cut, tested 2026-12-11 on 24 real meetings (23.6 h of tracks):**
+  - **Half of what was sent was silence.** The mic track is 79% silence (you listen while the others talk), the meeting track 29%.
+  - **The mic cut:** pauses over 1.5 s under −40 dBFS, keeping 0.4 s on each side and leaving 0.3 s in their place. It sends 59% less mic audio (11.8 h → 4.9 h, 29% less in all), and 4 of the 30,500 words Scribe had heard fall inside a cut. Word times come back within 10 ms.
+  - **Scribe isn't fully repeatable.** The same file sent twice differed by 0.7–1.5% of its words, and a re-encoded copy by 2.5%.
+  - **The meeting track is sent whole.** Cut, it would only have saved 16%, and on a test meeting 4–5.4% of its words changed: twice as many slips into English, and garbled names and English terms that the uncut runs agreed on. Cutting from the lossless .caf at 48 kbps instead of the .m4a didn't help.
+  - **On the mic, the cut changed 3–10% of the words**, mostly repeated words and fillers kept in one version and not the other. Not judged by ear.
 - **Speaker naming on 8 real meetings (3.8 h, mostly French, 1 to 4 other people each):**
   - 19 voices on the meeting tracks. 16 named: 11 with high confidence (they answered to their name, or the screenshot-free cues agreed), 4 medium (elimination with the participant list), 1 low (a person not on the list, from one cue).
   - 3 left unresolved, all reasonably:

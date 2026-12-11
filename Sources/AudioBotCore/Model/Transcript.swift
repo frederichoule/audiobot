@@ -54,15 +54,18 @@ public struct Transcript: Codable, Sendable {
     public var utterances: [Utterance]
     /// Names the provider guessed from the conversation itself, by speaker label (ElevenLabs only).
     public var inferredNames: [String: String]?
+    /// Seconds of audio actually sent (and billed) after the silence cut. Nil: the whole track.
+    public var sentDuration: Double?
 
     public init(provider: String, track: String, languages: [String], audioDuration: Double?, utterances: [Utterance],
-                inferredNames: [String: String]? = nil) {
+                inferredNames: [String: String]? = nil, sentDuration: Double? = nil) {
         self.provider = provider
         self.track = track
         self.languages = languages
         self.audioDuration = audioDuration
         self.utterances = utterances
         self.inferredNames = inferredNames
+        self.sentDuration = sentDuration
     }
 
     public var speakers: [String] {
