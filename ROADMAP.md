@@ -15,7 +15,7 @@ Where AudioBot stands, and what's left. `CLAUDE.md` has the code map and the dec
     - a global hotkey;
     - permission onboarding, and detecting when the Screen Recording permission has lapsed;
     - settings for the model and retention.
-- **Phase 2 (pipeline): done**, in the app (on click) and the CLI: transcribe, merge, screenshot votes, unused screenshots deleted, resolver with the user's names as facts, summary, Markdown export. Not done: an SQLite (GRDB) library.
+- **Phase 2 (pipeline): done**, in the app (on click) and the CLI: transcribe, merge, screenshot votes, unused screenshots deleted, resolver with the user's names as facts, in-person and hybrid meetings (the mic split by voice), summary, Markdown export. Not done: an SQLite (GRDB) library.
 - **Phase 3 (library UI): mostly done.** Missing: search across meetings, speaker evidence thumbnails, editing transcript words.
 - **Phase 4 (auto-detect and calendar): not started.** The design (`MeetingDetector`, `CalendarHints`):
   - **Detect:** watch the Core Audio process list. `AudioProcesses` already reads it; see `audiobot-cli processes`. Act when an allowed app starts using the mic: Chrome, Safari, Arc, Edge, Brave, Firefox, Dia or Gather.
@@ -38,7 +38,6 @@ Where AudioBot stands, and what's left. `CLAUDE.md` has the code map and the dec
 ## Not in the plan yet, but needed
 
 - **Long meetings:** Scribe is one synchronous request (the HTTP timeout is 600 s). 64 minutes took 84 s, so this is fine for now. Use `webhook=true` or chunking if 2-hour meetings fail.
-- **Hybrid meetings:** someone in the room with the user, or speakers without headphones, gets labelled "Me". The mic track may need voice separation.
 - **Recording notice for participants:** some may be in all-party-consent places.
 - **Screenshot privacy:** whole-screen frames catch other windows, and some go to Claude. With several screens, a screen without the meeting goes too when Claude tries it first. Consider cropping to the meeting window.
 

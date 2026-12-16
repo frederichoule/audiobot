@@ -61,11 +61,7 @@ struct TranscriptTab: View {
             } else {
                 Image(systemName: "text.bubble").font(.largeTitle).foregroundStyle(.secondary)
                 Text("Not transcribed yet").font(.title3)
-                if meetingAudioIsSilent {
-                    Label("The meeting audio is silent: only your side will be transcribed.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                        .font(.callout)
-                }
+                inPersonToggle
                 if let failure = app.jobs.failures[open.uid] {
                     Text(failure.message)
                         .foregroundStyle(.red)
@@ -74,7 +70,7 @@ struct TranscriptTab: View {
                         .frame(maxWidth: 380)
                         .textSelection(.enabled)
                 }
-                Button(app.jobs.failures[open.uid] != nil ? "Try Again" : (meetingAudioIsSilent ? "Transcribe Anyway" : "Transcribe")) {
+                Button(app.jobs.failures[open.uid] != nil ? "Try Again" : "Transcribe") {
                     open.flush()
                     app.jobs.start(.transcribe, uid: open.uid, folder: open.folder)
                 }
@@ -85,10 +81,12 @@ struct TranscriptTab: View {
         .padding(24)
     }
 
-    private var meetingAudioIsSilent: Bool {
-        guard let meta = open.meta, meta.importedFrom == nil,
-              let sys = meta.tracks.first(where: { $0.name == Track.sys.rawValue }) else { return false }
-        return sys.peak == 0
+    /// Others spoke in the room: split the mic track by voice. On by itself when the meeting audio
+    /// is silent.
+    private var inPersonToggle: some View {
+        Toggle("Others spoke in the room", isOn: Binding(get: { open.splitsMic }, set: { open.setInPerson($0) }))
+            .disabled(app.jobs.isRunning(open.uid))
+            .help("Split your microphone by voice, for people in the room with you.")
     }
 
     // MARK: - Header: voices
@@ -105,6 +103,15 @@ struct TranscriptTab: View {
                     ProgressView().controlSize(.small)
                     Text(job.step).foregroundStyle(.secondary)
                 } else {
+                    if open.content?.micSplitIsStale == true {
+                        Button("Transcribe My Microphone Again") {
+                            open.flush()
+                            app.jobs.start(.transcribe, uid: open.uid, folder: open.folder)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.accentColor)
+                        .help("Send your microphone again, then name the speakers again. Names you chose are reset.")
+                    }
                     Button(open.peopleChangedSinceNaming ? "Name the Speakers Again (people changed)" : "Name the Speakers Again") {
                         open.flush()
                         app.jobs.start(.identify, uid: open.uid, folder: open.folder)
@@ -117,6 +124,7 @@ struct TranscriptTab: View {
                     }
                 }
                 Spacer()
+                inPersonToggle
             }
             .font(.callout)
         }
@@ -134,6 +142,10 @@ struct TranscriptTab: View {
         } label: {
             HStack(spacing: 5) {
                 Circle().fill(SpeakerColor.color(name: name, label: label)).frame(width: 8, height: 8)
+                if showsRoomGlyph(label) {
+                    Image(systemName: "mic").imageScale(.small).foregroundStyle(.secondary)
+                        .help("In the room: heard on your microphone")
+                }
                 Text("\(label) ·").foregroundStyle(.secondary)
                 Text(name ?? "Unknown")
                 if let detail { Text(detail).foregroundStyle(.tertiary) }
@@ -149,6 +161,12 @@ struct TranscriptTab: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help(guess?.evidence ?? "No name found for this voice.")
+    }
+
+    /// A room voice in a meeting that also has meeting-audio voices: marked, to tell them apart.
+    private func showsRoomGlyph(_ label: String) -> Bool {
+        guard let merged = open.content?.merged, merged.isRoomVoice(label) else { return false }
+        return merged.speakers.contains { !merged.isRoomVoice($0) }
     }
 
     // MARK: - Blocks
@@ -175,6 +193,7 @@ struct TranscriptTab: View {
             }
         }
         Section("Only this block") {
+            meButton(for: block.label) { open.setBlockName(block.key, to: $0) }
             peopleButtons { open.setBlockName(block.key, to: $0) }
             Button("New Person…") { naming = .block(block.key) }
             Button("Unknown") { open.setBlockName(block.key, to: "") }
@@ -186,12 +205,21 @@ struct TranscriptTab: View {
     }
 
     @ViewBuilder private func voiceMenu(_ label: String) -> some View {
+        meButton(for: label) { open.setVoiceName(label, to: $0) }
         peopleButtons { open.setVoiceName(label, to: $0) }
         Button("New Person…") { naming = .voice(label) }
         Button("Unknown") { open.setVoiceName(label, to: "") }
         if open.content?.edits.voices[label] != nil {
             Divider()
             Button("Use the Automatic Name") { open.setVoiceName(label, to: nil) }
+        }
+    }
+
+    /// You, for a voice heard on your microphone when it was split by voice.
+    @ViewBuilder private func meButton(for label: String, _ choose: @escaping (String) -> Void) -> some View {
+        if open.content?.merged?.isRoomVoice(label) == true, let me = app.recorder.me {
+            Button("Me (\(me.name))") { choose(me.name) }
+            Divider()
         }
     }
 

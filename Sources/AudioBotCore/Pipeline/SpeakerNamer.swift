@@ -24,7 +24,7 @@ public struct SpeakerNamer: Sendable {
         let frames = try folder.frameIndex()
         guard !frames.isEmpty else { throw AudioBotError("No screenshots in \(folder.frames.path)") }
         let screens = Self.screens(frames)
-        let moments = picker.moments(utterances: merged.utterances)
+        let moments = picker.moments(utterances: merged.utterances, skipping: Set(merged.roomVoices ?? []))
         progress("\(moments.count) moments picked for \(Set(moments.map(\.speaker)).count) speakers"
                  + (screens.count > 1 ? ", on \(screens.count) screens" : ""))
 

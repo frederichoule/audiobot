@@ -376,6 +376,23 @@ final class OpenMeeting {
         }
     }
 
+    // MARK: - In person
+
+    /// Whether the mic track is split by voice when transcribed: others spoke in the room.
+    var splitsMic: Bool { meta?.splitsMic ?? false }
+
+    /// The user's answer to "others spoke in the room". Takes effect at the next transcription.
+    func setInPerson(_ inPerson: Bool) {
+        guard !isLive else { return }
+        do {
+            let updated = try folder.updateMeta { $0.inPerson = inPerson }
+            meta = updated
+            content?.meta = updated
+        } catch {
+            self.error = "Could not save: \(error.localizedDescription)"
+        }
+    }
+
     // MARK: - Speaker names
 
     /// Names a whole voice. nil: back to the automatic name; "": unknown.

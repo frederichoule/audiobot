@@ -69,7 +69,7 @@ final class JobCenter {
                                     report: @escaping @Sendable (String) -> Void) async throws {
         switch kind {
         case .transcribe:
-            report("Transcribing both sides of the call…")
+            report("Transcribing…")
             let pipeline = try MeetingPipeline.standard(settings: settings, log: { line in
                 // "[3/18] 000123.jpg: Julie": screenshot progress.
                 if let range = line.range(of: #"\[\d+/\d+\]"#, options: .regularExpression) {

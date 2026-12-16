@@ -43,6 +43,19 @@ public struct MeetingMeta: Codable, Sendable {
     public var uid: String?
     /// The screens captured, screen 1 first (see `FrameRef.screen`).
     public var displays: [DisplayInfo]?
+    /// The user's answer to "others spoke in the room": true splits the mic track by voice, false
+    /// keeps it as the user's alone. Nil: decided by `meetingAudioWasSilent`.
+    public var inPerson: Bool?
+
+    /// The meeting track recorded nothing at all: an in-person meeting (or a missing permission).
+    /// Never true for an imported recording.
+    public var meetingAudioWasSilent: Bool {
+        guard importedFrom == nil, let sys = tracks.first(where: { $0.name == Track.sys.rawValue }) else { return false }
+        return sys.peak == 0
+    }
+
+    /// Whether the mic track is split by voice when transcribed: other people spoke into it.
+    public var splitsMic: Bool { inPerson ?? meetingAudioWasSilent }
 
     /// Length of the recording: the longest track, else start to end.
     public var duration: Double? {
@@ -211,6 +224,13 @@ public struct MeetingFolder: Sendable {
 
     public func resolved(provider: String) -> URL {
         url.appendingPathComponent("resolved-\(provider).json")
+    }
+
+    /// The mic transcript was made with the other answer to "others spoke in the room" than
+    /// `splitsMic`: it has to be made again. False when there is none yet.
+    public func micTranscriptIsStale(provider: String, splitsMic: Bool) -> Bool {
+        guard let split = Transcript.isSplitByVoice(at: transcript(provider: provider, track: .mic)) else { return false }
+        return split != splitsMic
     }
 
     /// Speaker names chosen by the user (`SpeakerEdits`). The pipeline never writes this file.

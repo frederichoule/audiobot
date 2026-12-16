@@ -12,7 +12,7 @@ A Mac menu bar app (and a command-line tool) that records online meetings, trans
 ## Build, run, test
 
 ```sh
-swift build && swift test                 # 87 tests (swift-testing), no permissions or network needed
+swift build && swift test                 # 107 tests (swift-testing), no permissions or network needed
 scripts/build-cli.sh                      # re-sign the CLI after a build (Keychain prompts otherwise)
 scripts/build-app.sh && open build/AudioBot.app
 scripts/make-icon.sh                      # after changing Assets/AppIcon.svg (needs rsvg-convert)
@@ -28,7 +28,8 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
 | Speech-to-text | **ElevenLabs Scribe v3** (`scribe_v3`) only. AssemblyAI and Gladia stay in the code but are not evaluated |
 | Languages | Auto-detect by default. Hints are optional (Settings → Languages, `spokenLanguages`; `--languages fr,en` for one run): they gave no measurable gain (README findings). Other languages are only offered with a main one (the API answers 500 otherwise) |
 | LLM | Claude `claude-opus-5-5` over raw HTTP (no Swift SDK). `anthropic-version: 2026-10-21`, structured outputs, server-side refusal fallback |
-| Audio capture | Mic and meeting audio on separate tracks: "Me" is always the user. The meeting track is split by voice |
+| Audio capture | Mic and meeting audio on separate tracks: "Me" is the user. The meeting track is split by voice |
+| In person | Others spoke in the room (`MeetingMeta.inPerson`, else on when the meeting audio is silent: `splitsMic`): the mic track is split by voice too, its voices take the letters after the meeting track's (`MergedTranscript.roomVoices`), and the resolver gives the user's name to one of them, with each room voice's loudness as a hint (the user is usually closest). The ordinary resolver prompt stays word for word |
 | Screenshots | Every screen, at most one per screen every 2 s, and only while the meeting audio has sound (plus 1 s). Claude reads ~6 moments per voice to spot the speaking indicator: on the screen with the most screenshots first, and on the next only where it sees no meeting. The unused ones are deleted after naming |
 | Echo cancellation | **Off by default**: it turns down the meeting audio by ~8 dB. The merge step drops echoed lines instead |
 | Cloud | Nothing leaves the Mac until the user clicks Transcribe or Generate Summary. Stop only saves |
@@ -38,11 +39,11 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
 | Output | The in-app library (one window), plus one Markdown file per exported meeting, in the folder picked in Settings. Exporting is its own action; generating a summary doesn't export |
 | Exported | `export.json` alone marks a meeting exported: another tool may empty the export folder |
 | Timing | Everything runs after the meeting. No live captions |
-| "Me" | Always the user, from settings. Falls back to the Mac account's full name. Never given to another speaker |
+| "Me" | Always the user, from settings. Falls back to the Mac account's full name. Never given to another speaker, nor to a meeting-audio voice; in person, to one room voice |
 | Window | One window: compact and floating while recording, the full library after Stop. Hidden from screen sharing only while recording |
 | Distribution | For the user's own use: no App Store, no sandbox |
 
-## Code map (about 8,500 lines, plus 1,300 of tests)
+## Code map (about 8,800 lines, plus 1,500 of tests)
 
 - `Sources/AudioBotCore/`
   - **Recording/**
@@ -58,22 +59,23 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
     - AssemblyAI and Gladia providers, kept but unused.
     - `HTTP.swift`: retries and multipart.
     - `SilenceCut.swift`: finds the long pauses on the mic (`keptRanges`, from 20 ms peaks), writes the shortened m4a (`condense`, from the lossless .caf when there is one), and `TimeMap`, which maps times in the sent file back to the recording. `Transcript.remapped` applies it.
-    - `TrackTranscription.swift`: sends one track, cut or not. The one upload path for the pipeline and the CLI.
+    - `TrackTranscription.swift`: sends one track, cut or not, split by voice or not. The one upload path for the pipeline and the CLI. A meeting track with no sound at all (peak 0) isn't sent.
   - **Pipeline/**
-    - `MeetingPipeline.swift`: transcribe, merge, screenshots (then `pruneUnusedFrames`), resolve. Each step is cached on disk and skipped when done. `MeetingPipeline.standard(...)` builds it from the settings and keys (used by the app and the CLI).
+    - `MeetingPipeline.swift`: transcribe, merge, screenshots (then `pruneUnusedFrames`), resolve. Each step is cached on disk and skipped when done. The mic is transcribed again when its `splitByVoice` no longer matches `splitsMic`, and a new transcript deletes the resolver's names. `MeetingPipeline.standard(...)` builds it from the settings and keys (used by the app and the CLI).
     - `MeetingContent.swift`: everything about one meeting read from its folder (meta, transcript, resolver names, the user's edits, notes, summary, export record); the named transcript; the summary's inputs.
-    - `TrackMerger.swift`: interleaves "Me" with A/B/…, drops echoes.
+    - `TrackMerger.swift`: interleaves "Me" (or the room's voices, `roomLabels`) with A/B/…, drops echoes.
+    - `RoomVoices.swift`: `RoomLoudness`, each room voice's median level on the mic (from `SilenceCut.peaks`).
     - `FramePicker.swift`, `SpeakerNamer.swift`, `SpeakerVoting.swift`: screenshot votes. The picker picks moments, then each screen's screenshot of them; the namer tries the screens in turn (`FrameAnalysis.showsMeeting`).
   - **Claude/**
     - `AnthropicClient.swift`: set `AUDIOBOT_DEBUG_CLAUDE_DIR` to dump raw answers.
     - `FrameAnalyzer.swift`: one screenshot to the active speaker.
-    - `SpeakerResolver.swift`: final names from the whole transcript plus all hints. Validated in code; retried once if an answer is incomplete. The user's voice names come in as `confirmedNames` (facts).
+    - `SpeakerResolver.swift`: final names from the whole transcript plus all hints. Validated in code; retried once if an answer is incomplete. The user's voice names come in as `confirmedNames` (facts). With room voices, `inPersonSystemPrompt` and the user's name allowed on a room voice.
     - `Summarizer.swift`: the summary (structured output), in the settings' language. Raise `promptVersion` when the prompt changes (in English, the prompt must stay word for word, or every summary goes out of date).
   - **Model/**
-    - `MeetingFolder.swift`: the meeting folder and `MeetingMeta` with its stable `uid`; `retitled`, `updateMeta`, `notes.md`, `pruneFrames`, `provider`.
+    - `MeetingFolder.swift`: the meeting folder and `MeetingMeta` with its stable `uid` and `splitsMic`; `retitled`, `updateMeta`, `notes.md`, `pruneFrames`, `provider`, `micTranscriptIsStale`.
     - `SpeakerEdits.swift`: the user's names (`speaker-edits-<provider>.json`), `SpeakerNaming` (block > voice > resolver > "Speaker A"), `NamedTranscript`, `Hashing`.
     - `Summary.swift`: `MeetingSummary`, `SummaryInputs` (out-of-date reasons; the title doesn't count), `SummaryFile` (`summary.json`).
-    - `Transcript.swift`.
+    - `Transcript.swift`: also `splitByVoice` (nil in older files: only the meeting track was) and `SpeakerLabel`.
     - `Settings.swift`: `Person`, `AppSettings` (me, people, export folder, spoken languages, summary language; `providerSettings`), `ParticipantList`.
     - `Languages.swift`: the language codes offered (`spoken` for the speech service, `written` for summaries) and their English names.
   - **Library/** `MeetingLibrary.swift`: scans the meeting folders into `MeetingRow`s (fills in missing uids). `exported` comes from `export.json`; `exportFile` is the file only while it's still there.
@@ -120,7 +122,8 @@ The app doesn't call the CLI. Both are front ends to `AudioBotCore`, and share o
   - `secondary_language_codes` **without** `language_code` returns 500.
   - The list must repeat the form field once per code. A JSON array in one field is silently ignored.
   - With hints set, the reported language is always the main one.
-- **Scribe's `infer_speaker_names`** only hears the meeting track, so it often pins the user's own name on a remote voice (4 of 8 real meetings). `SpeakerResolver.filterGuesses` drops it.
+- **Scribe's `infer_speaker_names`** only hears the meeting track, so it often pins the user's own name on a remote voice (4 of 8 real meetings). `SpeakerResolver.filterGuesses` drops it. On a split mic (in person) it runs too, and the user's name on a room voice is kept.
+- **Transcribing the mic again resets the user's names** (speaker edits): their `basis` hashes both transcripts. The screenshot votes stay good: the meeting track's letters don't change, and room voices are never looked for on screen.
 - **The mic's raw ElevenLabs answer is in the sent file's time.** `stt-<provider>-mic.cut.json` maps it back; `transcript-*-mic.json` is already in recording time. Nothing reads the raw answers.
 - **AAC at 16 kHz mono tops out at 48 kbps.** 56 kbps and up fail with error 560226676 (`!fmt`).
 - **Claude answers:** the resolver once got an answer covering only one voice. `SpeakerResolver.gaps()` and the retry handle that. Keep `fallbacks: "default"` and the `server-side-fallback-2026-07-01` beta header on Opus 5.5 calls.

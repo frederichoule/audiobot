@@ -28,7 +28,7 @@ open build/AudioBot.app
 
 1. **Settings…** (⌘, from the menu bar icon), in four tabs:
    - **General:** **Open at login**, and the folder where exported meetings go (also asked the first time you export).
-   - **People:** first you: your name as it appears in meeting invites, and the nicknames people use for you. Your microphone is always you, and your name is never given to anyone else. It defaults to the Mac account's full name. Then the people you meet, in a table you edit in place: name, nicknames ("Jo" for Jonathan), and how many meetings list them and when the last one was. Listing them in a meeting is then quick, and the nicknames help name speakers. Anyone you list in a meeting is added here.
+   - **People:** first you: your name as it appears in meeting invites, and the nicknames people use for you. Your microphone is you (unless others spoke in the room, see below), and your name is never given to anyone else. It defaults to the Mac account's full name. Then the people you meet, in a table you edit in place: name, nicknames ("Jo" for Jonathan), and how many meetings list them and when the last one was. Listing them in a meeting is then quick, and the nicknames help name speakers. Anyone you list in a meeting is added here.
    - **Languages:** the languages spoken in your meetings, for the transcription: detected by default, or a main language and others (French, then English and Spanish). And the language summaries are written in: English by default. A new language applies to the next summaries; **Regenerate** rewrites one already written. The headings in exported files stay in English.
    - **API Keys:** saved in the Keychain.
 2. **Permissions:** the first recording asks for **Microphone** and **Screen & System Audio Recording**. After granting screen recording, quit and reopen the app.
@@ -51,6 +51,7 @@ AudioBot lives in the menu bar. While its window is open, it also shows in the D
 
 - **Meeting:** title, people, notes, date and length.
 - **Transcription:** **Transcribe** sends the audio to ElevenLabs, then a few screenshots and the transcript to Claude to name the speakers. Then the transcript by block: click a block to hear it; click a name to fix who said it, for **the whole voice** or **only this block**. **Name the Speakers Again** asks Claude again with the meeting's people; your own choices stay, as facts.
+- **Others spoke in the room** (Transcription tab): for an in-person or hybrid meeting, your microphone is split by voice too. It's on by itself when the meeting audio is silent. Changed after transcribing, it offers **Transcribe My Microphone Again** (the names you chose are reset). One of the room voices is you: Claude picks it, and **Me** in a voice's menu fixes it.
 - **Summary:** **Generate Summary**, in the language picked in Settings (English by default). A banner says when it's out of date, and why. **Copy as Markdown**, and **Use It** for the suggested title.
 - **Play bar** under the tabs: play, back 10 s, position, speed.
 
@@ -58,11 +59,11 @@ AudioBot lives in the menu bar. While its window is open, it also shows in the D
 
 ## How it works
 
-1. **Recording:** three captures on one clock: your microphone, what the meeting app plays (a Core Audio process tap), and screenshots. Screenshots of every screen are taken at most every 2 s per screen, only while the others talk and the screen changed. Your voice and theirs stay on separate tracks, so "Me" is always you.
-2. **Transcription:** ElevenLabs Scribe v3 transcribes both tracks, and splits the meeting track by voice (Speaker A, B, …). Your mic track is sent without its long pauses (over 1.5 s), which cuts what's billed by about 30%; the word times are moved back to the recording's afterwards.
-3. **Merge:** both tracks are interleaved. Mic lines that only echo the meeting audio are dropped.
+1. **Recording:** three captures on one clock: your microphone, what the meeting app plays (a Core Audio process tap), and screenshots. Screenshots of every screen are taken at most every 2 s per screen, only while the others talk and the screen changed. Your voice and theirs stay on separate tracks, so "Me" is always you, unless others spoke in the room.
+2. **Transcription:** ElevenLabs Scribe v3 transcribes both tracks, and splits the meeting track by voice (Speaker A, B, …). Your mic track is sent without its long pauses (over 1.5 s), which cuts what's billed by about 30%; the word times are moved back to the recording's afterwards. In an in-person or hybrid meeting, the mic track is split by voice too.
+3. **Merge:** both tracks are interleaved. Mic lines that only echo the meeting audio are dropped. The room's voices take the letters after the meeting audio's (remote A and B, room C and D).
 4. **Screenshots:** Claude reads about 6 screenshots per voice to spot who has the speaking indicator. With several screens, it reads the screen with the most screenshots first, and another screen's only where it sees no meeting. The screenshots not used are then deleted.
-5. **Names:** Claude names each voice from the whole transcript (who answers to a name, who says goodbye when), the participant list, the screenshot votes and your corrections. The answer is checked in code: your name is never given to a remote voice, and a name goes to one voice unless two voices are the same person.
+5. **Names:** Claude names each voice from the whole transcript (who answers to a name, who says goodbye when), the participant list, the screenshot votes and your corrections. In the room, it also gets how loud each voice is on your mic: you are usually the closest. The answer is checked in code: your name is never given to a remote voice, and a name goes to one voice unless two voices are the same person.
 6. **Summary:** Claude writes the summary, in the language picked in Settings, from the named transcript, the title, the people and your notes.
 
 Every step is saved in the meeting's folder and skipped when it's already done, so a failed run can be started again without paying twice.
@@ -166,6 +167,7 @@ $cli record --title "weekly sync" --participants "Jo, Alexandre Ouellet"   # nam
 # Every step: transcribe, merge, read screenshots, name the speakers. Steps already done are
 # skipped (--force redoes them); unused screenshots are deleted afterwards (--keep-frames keeps them).
 $cli process <folder> --show 40
+$cli process <folder> --in-person   # others spoke in the room: split the mic by voice (saved; --no-in-person undoes it)
 
 $cli summarize <folder>             # the summary, and the Markdown file if an export folder is set; --language fr for once
 $cli export <folder> --to ~/Notes   # export (again) as Markdown
@@ -173,7 +175,7 @@ $cli prune-frames <folder>          # delete unused screenshots of a meeting pro
 
 # One step at a time:
 $cli transcribe <folder>            # both tracks in parallel; the settings' languages, or --languages fr,en|auto; --no-cut sends the whole mic track
-$cli merge <folder>                 # "Me" plus Speaker A, B, ...
+$cli merge <folder>                 # "Me" (or the room's voices) plus Speaker A, B, ...
 $cli name-speakers <folder>         # screenshot votes
 $cli resolve-speakers <folder>      # final names, from the whole transcript and every hint
 $cli participants <folder> --add "Jo"   # fix who was there, then run resolve-speakers again

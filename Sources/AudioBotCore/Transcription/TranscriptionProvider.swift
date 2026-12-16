@@ -4,8 +4,9 @@ public protocol TranscriptionProvider: Sendable {
     /// Short name used in file names: "elevenlabs", "assemblyai", "gladia".
     var name: String { get }
 
-    /// Transcribes one audio file. `diarize` splits it by voice (meeting audio); otherwise every
-    /// utterance gets the label "ME" (mic). The provider's raw answer is saved to `rawOutput`.
+    /// Transcribes one audio file. `diarize` splits it by voice (meeting audio, or a mic shared with
+    /// the room); otherwise every utterance gets the label "ME" (mic). The provider's raw answer is
+    /// saved to `rawOutput`.
     func transcribe(audio: URL, track: Track, diarize: Bool, rawOutput: URL?) async throws -> Transcript
 }
 

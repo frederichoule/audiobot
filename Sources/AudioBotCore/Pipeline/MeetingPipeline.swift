@@ -51,22 +51,30 @@ public struct MeetingPipeline: Sendable {
         }
     }
 
-    /// Sends each track that has audio and no transcript yet. Both tracks go in parallel.
+    /// Sends each track that has audio and no transcript yet, and the mic again when it was split
+    /// by voice and the meeting's `splitsMic` now says otherwise (or the reverse). Both tracks go in
+    /// parallel. A new transcript makes the speaker names out of date: they are deleted, so
+    /// `resolve` runs again.
     public func transcribe(_ folder: MeetingFolder, force: Bool = false) async throws {
         let stt = self.stt
         let log = self.log
         let cut = self.cutSilence
+        let splitMic = (try? JSONFiles.read(MeetingMeta.self, from: folder.meta))?.splitsMic ?? false
+        let micIsStale = folder.micTranscriptIsStale(provider: stt.name, splitsMic: splitMic)
         try await withThrowingTaskGroup(of: Void.self) { group in
             for track in Track.allCases {
                 let output = folder.transcript(provider: stt.name, track: track)
                 let audio = folder.audioForUpload(track)
                 guard FileManager.default.fileExists(atPath: audio.path) else { continue }
-                if !force && FileManager.default.fileExists(atPath: output.path) { continue }
+                let stale = track == .mic && micIsStale
+                if !force && !stale && FileManager.default.fileExists(atPath: output.path) { continue }
+                if stale { log("[mic] transcribing again, " + (splitMic ? "split by voice" : "as one voice")) }
                 group.addTask {
                     let started = Date()
                     let transcript = try await TrackTranscription.run(stt: stt, folder: folder, track: track,
-                                                                      cut: cut, log: log)
+                                                                      cut: cut, splitMic: splitMic, log: log)
                     try JSONFiles.write(transcript, to: output)
+                    try? FileManager.default.removeItem(at: folder.resolved(provider: stt.name))
                     log(String(format: "[%@] transcribed in %.0fs: %d lines, speakers %@", track.rawValue,
                                Date().timeIntervalSince(started), transcript.utterances.count,
                                transcript.speakers.joined(separator: " ")))
@@ -87,7 +95,9 @@ public struct MeetingPipeline: Sendable {
         return merged
     }
 
-    /// Screenshot voting, when the folder has screenshots. Nil otherwise.
+    /// Screenshot voting, when the folder has screenshots. Nil otherwise. Room voices are never on
+    /// screen: only the meeting audio's voices are looked for. Their letters don't change when the
+    /// mic is transcribed again, so a saved report stays good.
     public func readScreenshots(_ folder: MeetingFolder, merged: MergedTranscript, force: Bool = false) async throws -> SpeakerReport? {
         let output = folder.speakers(provider: stt.name)
         if !force, let saved = try? JSONFiles.read(SpeakerReport.self, from: output) { return saved }
@@ -106,11 +116,26 @@ public struct MeetingPipeline: Sendable {
         let sys = try? JSONFiles.read(Transcript.self, from: folder.transcript(provider: stt.name, track: .sys))
         let names = participants ?? meta?.participants ?? []
         let confirmed = SpeakerEdits.load(folder, provider: stt.name).confirmedVoices
+        // The speech service's name guesses for both tracks; the mic's only when it was split.
+        var guesses = sys?.inferredNames ?? [:]
+        var loudness: [String: Double] = [:]
+        if merged.hasRoomVoices {
+            let mic = try? JSONFiles.read(Transcript.self, from: folder.transcript(provider: stt.name, track: .mic))
+            let room = TrackMerger.roomLabels(mic: mic, system: sys)
+            for (label, name) in mic?.inferredNames ?? [:] {
+                if let merged = room[label] { guesses[merged] = name }
+            }
+            do {
+                loudness = try RoomLoudness.measure(folder, merged: merged)
+            } catch {
+                log("could not measure the room voices: \(error)")
+            }
+        }
         let input = SpeakerResolver.Input(merged: merged, me: me, participants: names,
-                                          serviceGuesses: sys?.inferredNames ?? [:],
+                                          serviceGuesses: guesses,
                                           screenshotVotes: screenshotVotes,
                                           participantAliases: AppSettings(people: people).aliases(for: names),
-                                          confirmedNames: confirmed)
+                                          confirmedNames: confirmed, roomLoudness: loudness)
         let started = Date()
         let report = try await SpeakerResolver(client: claude).resolve(input)
         try JSONFiles.write(report, to: output)
@@ -147,10 +172,13 @@ extension ResolverReport {
     /// A short text table: label, name, confidence, evidence.
     public func describe() -> String {
         var lines: [String] = []
-        if let me { lines.append("  Me → \(me.name)") }
+        let room = Set(roomVoices ?? [])
+        if let me, room.isEmpty { lines.append("  Me → \(me.name)") }
         for s in resolution.speakers.sorted(by: { $0.label < $1.label }) {
             let name = names[s.label] ?? "unresolved"
-            lines.append("  \(s.label) → \(name) [\(s.confidence)] \(s.evidence)")
+            let place = !room.contains(s.label) ? ""
+                : roomLoudness?[s.label].map { String(format: " (room, %.0f dBFS)", $0) } ?? " (room)"
+            lines.append("  \(s.label)\(place) → \(name) [\(s.confidence)] \(s.evidence)")
         }
         for m in resolution.merges { lines.append("  same person: \(m.labels.joined(separator: " + ")) — \(m.reason)") }
         if !serviceGuesses.isEmpty {

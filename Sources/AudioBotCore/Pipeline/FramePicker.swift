@@ -55,9 +55,11 @@ public struct FramePicker: Sendable {
                          frameFile: frame.url.lastPathComponent)
     }
 
-    /// Up to `maxPerSpeaker` moments for each speaker label other than "Me", by label then time.
-    public func moments(utterances: [Utterance]) -> [Moment] {
-        let labels = Array(Set(utterances.map(\.speaker))).filter { $0 != SpeakerLabel.me }.sorted()
+    /// Up to `maxPerSpeaker` moments for each speaker label other than "Me" and `skipping` (room
+    /// voices, never on screen), by label then time.
+    public func moments(utterances: [Utterance], skipping: Set<String> = []) -> [Moment] {
+        let labels = Array(Set(utterances.map(\.speaker)))
+            .filter { $0 != SpeakerLabel.me && !skipping.contains($0) }.sorted()
         var moments: [Moment] = []
         for label in labels {
             let own = utterances.filter { $0.speaker == label }

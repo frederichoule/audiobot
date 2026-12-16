@@ -17,6 +17,8 @@ public struct MeetingContent: Sendable {
     public var people: [Person]
     /// The language a summary made now is written in.
     public var summaryLanguage = Languages.english
+    /// Whether the mic transcript was split by voice. Nil until the mic is transcribed.
+    public var micSplitByVoice: Bool?
 
     public static func load(_ folder: MeetingFolder, settings: AppSettings = .load()) throws -> MeetingContent {
         let meta = try JSONFiles.read(MeetingMeta.self, from: folder.meta)
@@ -29,7 +31,14 @@ public struct MeetingContent: Sendable {
             notes: folder.readNotes(),
             summary: SummaryFile.load(folder),
             export: ExportRecord.load(folder),
-            me: settings.resolvedMe, people: settings.people, summaryLanguage: settings.summaryLanguageCode)
+            me: settings.resolvedMe, people: settings.people, summaryLanguage: settings.summaryLanguageCode,
+            micSplitByVoice: Transcript.isSplitByVoice(at: folder.transcript(provider: provider, track: .mic)))
+    }
+
+    /// The mic was transcribed with the other answer to "others spoke in the room" than the
+    /// meeting's now (`MeetingMeta.splitsMic`): transcribing again would change it.
+    public var micSplitIsStale: Bool {
+        micSplitByVoice.map { $0 != meta.splitsMic } ?? false
     }
 
     public var naming: SpeakerNaming {

@@ -92,34 +92,15 @@ public struct SilenceCut: Sendable, Equatable {
         let format = source.processingFormat
         let sampleRate = format.sampleRate
         let total = source.length
-        let frameLength = max(1, AVAudioFrameCount((Self.frameSeconds * sampleRate).rounded()))
-        let chunk = frameLength * 500
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk),
-              let channels = buffer.floatChannelData else {
+        let chunk = AVAudioFrameCount(max(1, (Self.frameSeconds * sampleRate).rounded())) * 500
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk) else {
             throw AudioBotError("Could not allocate audio buffer")
         }
 
-        // Pass 1: the peak of each frame, over every channel.
-        var peaks: [Float] = []
-        peaks.reserveCapacity(Int(total / AVAudioFramePosition(frameLength)) + 1)
-        while source.framePosition < total {
-            try source.read(into: buffer, frameCount: chunk)
-            let count = Int(buffer.frameLength)
-            if count == 0 { break }
-            for start in stride(from: 0, to: count, by: Int(frameLength)) {
-                let length = vDSP_Length(min(Int(frameLength), count - start))
-                var peak: Float = 0
-                for channel in 0..<Int(format.channelCount) {
-                    var value: Float = 0
-                    vDSP_maxmgv(channels[channel] + start, 1, &value, length)
-                    peak = max(peak, value)
-                }
-                peaks.append(peak)
-            }
-        }
-
+        // Pass 1: the peak of each frame.
+        let levels = try Self.peaks(of: source)
         let duration = Double(total) / sampleRate
-        let kept = keptRanges(peaks: peaks, frameSeconds: Double(frameLength) / sampleRate, duration: duration)
+        let kept = keptRanges(peaks: levels.peaks, frameSeconds: levels.frameSeconds, duration: duration)
         let map = TimeMap(kept: kept, gap: gap, sampleRate: sampleRate, originalDuration: duration)
         guard let output, map.sentDuration >= minSound else { return map }
 
@@ -229,6 +210,44 @@ public struct TimeMap: Codable, Sendable, Equatable {
     /// Whether any kept piece overlaps this stretch of the recording.
     public func keepsAny(of range: Range<Double>) -> Bool {
         pieces.contains { $0.original < range.upperBound && range.lowerBound < $0.original + $0.length }
+    }
+}
+
+extension SilenceCut {
+    /// The peak (0...1, over every channel) of each `frameSeconds` frame of an audio file, read in
+    /// chunks, so a long recording is never all in memory. `frameSeconds` is the exact frame length.
+    public static func peaks(of url: URL) throws -> (peaks: [Float], frameSeconds: Double) {
+        try peaks(of: AVAudioFile(forReading: url))
+    }
+
+    static func peaks(of source: AVAudioFile) throws -> (peaks: [Float], frameSeconds: Double) {
+        let format = source.processingFormat
+        let total = source.length
+        let frameLength = max(1, AVAudioFrameCount((frameSeconds * format.sampleRate).rounded()))
+        let chunk = frameLength * 500
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk),
+              let channels = buffer.floatChannelData else {
+            throw AudioBotError("Could not allocate audio buffer")
+        }
+        source.framePosition = 0
+        var peaks: [Float] = []
+        peaks.reserveCapacity(Int(total / AVAudioFramePosition(frameLength)) + 1)
+        while source.framePosition < total {
+            try source.read(into: buffer, frameCount: chunk)
+            let count = Int(buffer.frameLength)
+            if count == 0 { break }
+            for start in stride(from: 0, to: count, by: Int(frameLength)) {
+                let length = vDSP_Length(min(Int(frameLength), count - start))
+                var peak: Float = 0
+                for channel in 0..<Int(format.channelCount) {
+                    var value: Float = 0
+                    vDSP_maxmgv(channels[channel] + start, 1, &value, length)
+                    peak = max(peak, value)
+                }
+                peaks.append(peak)
+            }
+        }
+        return (peaks, Double(frameLength) / format.sampleRate)
     }
 }
 

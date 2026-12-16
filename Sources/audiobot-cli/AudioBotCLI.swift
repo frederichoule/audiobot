@@ -160,8 +160,12 @@ struct Transcribe: AsyncParsableCommand {
     @Flag(help: "Send the whole mic track, without cutting the long pauses out.")
     var noCut = false
 
+    @Flag(inversion: .prefixedNo, help: "Others spoke in the room: split the mic track by voice. Saved with the meeting. Default: the meeting's choice, else on when its meeting audio is silent.")
+    var inPerson: Bool?
+
     mutating func run() async throws {
         let folder = try meeting.meeting
+        let splitMic = try inPersonChoice(inPerson, folder: folder)
         let tracks: [Track] = switch track {
         case "mic": [.mic]
         case "sys": [.sys]
@@ -185,7 +189,7 @@ struct Transcribe: AsyncParsableCommand {
                     let audio = shortened ? folder.audioForCut(t) : folder.audioForUpload(t)
                     print("[\(t.rawValue)] uploading \(audio.lastPathComponent) to \(stt.name)\(shortened ? ", without the long pauses" : "")…")
                     let transcript = try await TrackTranscription.run(stt: stt, folder: folder, track: t, cut: cut,
-                                                                      log: { print($0) })
+                                                                      splitMic: splitMic, log: { print($0) })
                     try JSONFiles.write(transcript, to: folder.transcript(provider: stt.name, track: t))
                     let words = transcript.utterances.reduce(0) { $0 + $1.words.count }
                     let langs = Dictionary(grouping: transcript.utterances.compactMap(\.language), by: { $0 })
@@ -443,6 +447,15 @@ struct Keys: AsyncParsableCommand {
 
 // MARK: - process
 
+/// Saves `--in-person` / `--no-in-person` with the meeting, when given, and returns whether its mic
+/// track is split by voice.
+func inPersonChoice(_ inPerson: Bool?, folder: MeetingFolder) throws -> Bool {
+    if let inPerson {
+        return try folder.updateMeta { $0.inPerson = inPerson }.splitsMic
+    }
+    return (try? JSONFiles.read(MeetingMeta.self, from: folder.meta))?.splitsMic ?? false
+}
+
 func makePipeline(provider: String, model: String) throws -> MeetingPipeline {
     let settings = AppSettings.load()
     if settings.me == nil {
@@ -476,6 +489,9 @@ struct Process_: AsyncParsableCommand {
     @Flag(help: "Send the whole mic track, without cutting the long pauses out.")
     var noCut = false
 
+    @Flag(inversion: .prefixedNo, help: "Others spoke in the room: split the mic track by voice (transcribing it again if it wasn't). Saved with each meeting. Default: the meeting's choice, else on when its meeting audio is silent.")
+    var inPerson: Bool?
+
     mutating func run() async throws {
         var pipeline = try makePipeline(provider: provider.provider, model: model)
         pipeline.pruneFrames = !keepFrames
@@ -485,6 +501,7 @@ struct Process_: AsyncParsableCommand {
             let folder = MeetingFolder(url: URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true))
             print("\n== \(folder.id)")
             do {
+                if try inPersonChoice(inPerson, folder: folder) { print("  in person: the mic track is split by voice") }
                 let report = try await pipeline.run(folder, force: force)
                 print(report.describe())
                 if show > 0 {
