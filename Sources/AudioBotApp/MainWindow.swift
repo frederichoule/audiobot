@@ -50,7 +50,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     func show() {
         NSApp.setActivationPolicy(.regular)
-        listVisibilityChanged(app.library.showList)
+        fitWidthToList()
         applyLevel()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
@@ -67,10 +67,25 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         window.collectionBehavior = floats ? [.canJoinAllSpaces, .fullScreenAuxiliary] : [.fullScreenAuxiliary]
     }
 
+    /// The list was shown or hidden: the window takes the matching width. Shown, right away, so the
+    /// window is wide enough before the list slides in (else the list first pushes the window's
+    /// right edge out to its minimum width). Hidden, once the list has slid away (its animation
+    /// lasts about 0.25 s): until then it holds the window at that minimum width.
+    func listVisibilityChanged(_ shown: Bool) {
+        if shown {
+            fitWidthToList()
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                MainActor.assumeIsolated { self.fitWidthToList() }
+            }
+        }
+    }
+
     /// Switches between the compact width (the meeting only) and the wide one (with the list).
     /// Each width is remembered, so resizing in one mode doesn't change the other. The right edge
     /// stays put: the window grows and shrinks on its left.
-    func listVisibilityChanged(_ shown: Bool) {
+    private func fitWidthToList() {
+        let shown = app.library.showList
         guard shown != listShownInFrame else { return }
         rememberWidth()
         listShownInFrame = shown
@@ -81,7 +96,15 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         if let screen = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
             frame.origin.x = min(max(frame.origin.x, screen.minX), screen.maxX - frame.width)
         }
-        window.setFrame(frame, display: true, animate: window.isVisible)
+        // Outside any SwiftUI animation: a window resized while the list changes in an animated
+        // transaction has SwiftUI animate the window's size too, against AppKit's own animation.
+        // The two then set the frame in turn on every layout pass, until AppKit stops the app ("more
+        // Layout Window passes than there are views in the window").
+        let before = window.frame.width
+        withTransaction(Transaction(animation: nil)) {
+            window.setFrame(frame, display: true, animate: window.isVisible)
+        }
+        appLog.notice("list shown: \(shown, privacy: .public), window width \(Int(before), privacy: .public) → \(Int(self.window.frame.width), privacy: .public)")
     }
 
     private static let compactWidthKey = "MainWindowCompactWidth"
